@@ -1,4 +1,5 @@
 "use client";
+import CortesiaCedula, { Bono } from "@/components/CortesiaCedula";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GrupoPantalla, ZonaImpresion } from "@/components/Boletas";
 import { Compra, linkWhatsApp } from "@/components/tipos";
@@ -156,6 +157,8 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [autoImprimir, setAutoImprimir] = useState(true);
   const [caja, setCaja] = useState<EstadoCaja | null>(null);
   const [sinPermiso, setSinPermiso] = useState(false);
+  const [cedulaConsulta, setCedulaConsulta] = useState("");   // cédula ya escrita: busca cortesías
+  const [bono50, setBono50] = useState<Bono | null>(null);
   const cedulaRef = useRef<HTMLInputElement>(null);
   const fotoRef = useRef<HTMLInputElement>(null);
 
@@ -176,13 +179,15 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
     try { localStorage.setItem("autoImprimir", v ? "1" : "0"); } catch {}
   };
 
-  const total = adultos * precios.adulto + ninos * precios.nino;
+  const descuento50 = bono50 ? Math.round((adultos > 0 ? precios.adulto : ninos > 0 ? precios.nino : 0) / 2) : 0;
+  const total = adultos * precios.adulto + ninos * precios.nino - descuento50;
   const rec = Number(recibido.replace(/\D/g, "")) || 0;
   const cambio = rec - total;
   const aVerificar = A_VERIFICAR.includes(metodo);
 
   // Cliente frecuente: al salir de la cédula, autocompleta nombre, celular y correo
   const buscarCliente = async () => {
+    if (cedula !== cedulaConsulta) { setCedulaConsulta(cedula); setBono50(null); }
     if (cedula.length < 5 || nombre) return;
     try {
       const r = await fetch(`/api/buscar?q=${cedula}`);
@@ -218,7 +223,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
           cedula, nombre, celular, email, fecha_visita: fecha, adultos, ninos, menores,
           metodo_pago: metodo, referencia_pago: referencia, acepta_datos: acepta,
           requiere_factura: factura, factura_datos: factura ? datosFactura : null,
-          sin_adulto_ok: sinAdultoOk,
+          sin_adulto_ok: sinAdultoOk, bono_id: bono50?.id ?? null,
         }),
       });
       const d = await r.json();
@@ -231,6 +236,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
       setImprimir("boletas");
       if (foto) subirFoto(d.compra.id, foto);
       setCedula(""); setNombre(""); setCelular(""); setEmail(""); setAdultos(1); setNinos(0); setMenores(0);
+      setCedulaConsulta(""); setBono50(null);
       setRecibido(""); setReferencia(""); setFoto(null); setAcepta(false); setFactura(false); setDatosFactura(FACTURA_VACIA);
       if (fotoRef.current) fotoRef.current.value = "";
       if (autoImprimir) setTimeout(() => window.print(), 250);
@@ -279,6 +285,14 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
                   onChange={(e) => setCelular(e.target.value.replace(/\D/g, "").slice(0, 12))} />
               </div>
             </div>
+            {cedulaConsulta.length >= 5 && (
+              <CortesiaCedula modo="taquilla" cedula={cedulaConsulta} fecha={fecha} bono50={bono50?.id ?? null} onBono50={setBono50}
+                onRedimida={(d) => {
+                  setCompra(d.compra); setEnvio((d.envio ?? null) as Envio | null); setImprimir("boletas");
+                  setCedula(""); setNombre(""); setCelular(""); setEmail(""); setCedulaConsulta(""); setBono50(null);
+                  if (autoImprimir) setTimeout(() => window.print(), 250);
+                }} />
+            )}
             <label>Nombre completo</label>
             <input value={nombre} onChange={(e) => setNombre(e.target.value)} />
             <label>Correo (opcional: le llega la entrada con el QR)</label>
@@ -317,6 +331,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
               </div>
             )}
 
+            {bono50 && <div className="aviso" style={{ marginTop: 8 }}>🎁 Cortesía 50% ({bono50.entidad}): una entrada a mitad de precio · −{pesos(descuento50)}</div>}
             <div className="total"><span>Total a pagar</span><b>{pesos(total)}</b></div>
 
             {metodo === "efectivo" && total > 0 && (

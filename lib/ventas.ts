@@ -22,6 +22,7 @@ export type DatosCompra = {
   factura_datos: { tipo_doc: string; numero: string; razon_social: string; email: string } | null;
   sin_adulto_ok: boolean;
   prueba?: boolean;            // capacitación
+  descuento50?: boolean;       // cortesía del 50%: UNA entrada (adulto, o niño si no hay adultos) a mitad de precio
 };
 
 const ent = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
@@ -60,7 +61,8 @@ const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 export function validar(d: DatosCompra): { error: string; confirmar?: string } | null {
   if (d.cedula.length < 5 || d.cedula.length > 12) return { error: "Cédula inválida (5 a 12 dígitos)" };
   if (d.nombre.length < 3) return { error: "Escribe el nombre completo" };
-  if (!/^3\d{9}$/.test(d.celular)) return { error: "Celular inválido (10 dígitos, empieza por 3)" };
+  // Una cortesía puede no traer celular (se imprime o se muestra); todo lo demás sí lo exige.
+  if (!(d.canal === "cortesia" && d.celular === "") && !/^3\d{9}$/.test(d.celular)) return { error: "Celular inválido (10 dígitos, empieza por 3)" };
   if (!fechasVenta().includes(d.fecha_visita)) return { error: "Fecha de visita no disponible" };
   const personas = d.adultos + d.ninos + d.menores;
   const max = d.canal === "online" ? 10 : 30;
@@ -94,8 +96,6 @@ export async function guardarCompra(d: DatosCompra): Promise<{ compra?: Awaited<
   const p = precios();
   const cortesia = d.canal === "cortesia";
   const precio = (t: TipoBoleta) => (cortesia ? 0 : p[t]);
-  const total = d.adultos * precio("adulto") + d.ninos * precio("nino");
-
   const lista: { codigo: string; tipo: TipoBoleta; precio: number }[] = [];
   const agregar = (tipo: TipoBoleta, n: number) => {
     for (let i = 0; i < n; i++) lista.push({ codigo: aleatorio(10), tipo, precio: precio(tipo) });
@@ -103,6 +103,12 @@ export async function guardarCompra(d: DatosCompra): Promise<{ compra?: Awaited<
   agregar("adulto", d.adultos);
   agregar("nino", d.ninos);
   agregar("menor", d.menores);
+  if (d.descuento50 && !cortesia) {
+    const b = lista.find((x) => x.tipo === "adulto") ?? lista.find((x) => x.tipo === "nino");
+    if (!b) return { error: "La cortesía del 50% necesita al menos un adulto o un niño en la compra" };
+    b.precio = Math.round(b.precio / 2);
+  }
+  const total = lista.reduce((a, x) => a + x.precio, 0);
 
   const fila = {
     token: aleatorio(16), codigo: aleatorio(10), cedula: d.cedula, nombre: d.nombre, celular: d.celular, email: d.email,

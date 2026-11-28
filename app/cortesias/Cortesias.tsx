@@ -1,4 +1,5 @@
 "use client";
+import Bonos from "./Bonos";
 import { useCallback, useEffect, useState } from "react";
 import { ZonaImpresion } from "@/components/Boletas";
 import { Compra, linkWhatsApp } from "@/components/tipos";
@@ -94,6 +95,8 @@ export default function Cortesias({ fechas }: { fechas: string[] }) {
             </div>
           )}
         </div>
+        <div style={{ marginTop: 16 }}><Bonos /></div>
+        <h2>Cortesías con fecha fija (se entrega el QR de una vez)</h2>
 
         <div className="grid-2" style={{ marginTop: 16 }}>
           <form className="tarjeta" onSubmit={crear}>

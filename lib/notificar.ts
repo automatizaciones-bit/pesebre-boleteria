@@ -10,23 +10,20 @@ export type ResultadoEnvio = { correo: string; whatsapp: string };
 /** Detalle del recibo con valores: "2 adultos × $40.000 = $80.000 · 1 niño (6-14) × $20.000 = $20.000" */
 export function detalleRecibo(c: { canal?: string; adultos: number; ninos: number; menores: number; boletas?: { tipo: string; precio: number }[] }) {
   if (c.canal === "cortesia") return `Cortesía sin costo · ${grupoTexto(c)}`;
-  const unit = (tipo: string, def: number) => c.boletas?.find((b) => b.tipo === tipo)?.precio ?? def;
   const p = precios();
+  // Suma los precios reales de cada boleta (así se ve bien la cortesía del 50%)
+  const suma = (tipo: string, n: number, def: number) => {
+    const bs = c.boletas?.filter((b) => b.tipo === tipo);
+    return bs && bs.length ? bs.reduce((a, b) => a + b.precio, 0) : n * def;
+  };
+  const mitad = (tipo: string, def: number) => c.boletas?.some((b) => b.tipo === tipo && b.precio > 0 && b.precio < def);
   const partes: string[] = [];
-  if (c.adultos) { const u = unit("adulto", p.adulto); partes.push(`${c.adultos} adulto${c.adultos > 1 ? "s" : ""} ${pesos(u * c.adultos)}`); }
-  if (c.ninos) { const u = unit("nino", p.nino); partes.push(`${c.ninos} niño${c.ninos > 1 ? "s" : ""} ${pesos(u * c.ninos)}`); }
+  if (c.adultos) partes.push(`${c.adultos} adulto${c.adultos > 1 ? "s" : ""} ${pesos(suma("adulto", c.adultos, p.adulto))}${mitad("adulto", p.adulto) ? " (1 con cortesía 50%)" : ""}`);
+  if (c.ninos) partes.push(`${c.ninos} niño${c.ninos > 1 ? "s" : ""} ${pesos(suma("nino", c.ninos, p.nino))}${mitad("nino", p.nino) ? " (1 con cortesía 50%)" : ""}`);
   if (c.menores) partes.push(`${c.menores} menor${c.menores > 1 ? "es" : ""} de 6 gratis`);
   return partes.join(" · ");
 }
 
-/** Una casilla por tipo, para que el WhatsApp se vea como tabla. */
-export function filasRecibo(c: { canal?: string; adultos: number; ninos: number; menores: number; boletas?: { tipo: string; precio: number }[] }) {
-  const p = precios();
-  const unit = (tipo: string, def: number) => c.boletas?.find((b) => b.tipo === tipo)?.precio ?? def;
-  const fila = (n: number, tipo: string, def: number) =>
-    !n ? "0" : c.canal === "cortesia" ? `${n} (cortesía)` : `${n} × ${pesos(unit(tipo, def))} = ${pesos(unit(tipo, def) * n)}`;
-  return { adultos: fila(c.adultos, "adulto", p.adulto), ninos: fila(c.ninos, "nino", p.nino), menores: c.menores ? `${c.menores} (gratis)` : "0" };
-}
 
 function grupoTexto(c: { adultos: number; ninos: number; menores: number }) {
   return [
@@ -82,6 +79,7 @@ export async function notificarCompra(compraId: number, origen: string): Promise
     // ---- WhatsApp automático ----
     if (whatsappConfig().activo) {
       if (c.whatsapp_enviado_at) res.whatsapp = "ya enviado";
+      else if (!/^3\d{9}$/.test(c.celular ?? "")) res.whatsapp = "sin celular";
       else {
         const r = await enviarPlantillaWhatsApp({
           celular: c.celular, imagenUrl, nombre: c.nombre.split(" ")[0], fecha: fechaLarga(c.fecha_visita), grupo, enlace,

@@ -1,0 +1,167 @@
+import { db, json, sesionActual, explicar } from "@/lib/db";
+import { guardarCompra, limpiar, validar } from "@/lib/ventas";
+import { notificarCompra, origenPublico } from "@/lib/notificar";
+import { fechasVenta, hoyBogota } from "@/lib/config";
+
+export const dynamic = "force-dynamic";
+
+// Cortesías por cédula (sin fecha). 100% = N personas gratis · 50% = UNA entrada a mitad de precio.
+//  GET  ?cedula=123            → cortesías de esa cédula (cualquier usuario; capacitación sólo ve las suyas)
+//  GET  ?lista=1[&prueba=1]    → todas, agrupadas por entidad (admin)
+//  POST { accion: "cargar", filas: [...], prueba }      (admin) carga desde Excel / una por una
+//  POST { accion: "anular", id }                         (admin)
+//  POST { accion: "redimir", id, adultos, ninos, menores, fecha_visita?, ingresar? }  → cortesía 100%
+//        En portería (ingresar=true) entran de una; en taquilla se entrega el QR.
+//  La del 50% se aplica dentro de una venta normal: /api/ventas con bono_id.
+
+type Bono = {
+  id: number; cedula: string; nombre: string; celular: string | null; entidad: string; porcentaje: 50 | 100;
+  personas: number; estado: string; compra_id: number | null; redimida_at: string | null; redimida_por: string | null;
+  redimida_en: string | null; cargado_por: string | null; notas: string | null; prueba: boolean; created_at: string;
+};
+
+const soloDigitos = (v: unknown, max = 12) => String(v ?? "").replace(/\D/g, "").slice(0, max);
+const texto = (v: unknown, max = 80) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+
+export async function GET(req: Request) {
+  const s = await sesionActual();
+  if (!s) return json({ error: "Sesión vencida" }, 401);
+  const u = new URL(req.url).searchParams;
+  try {
+    if (u.get("lista")) {
+      if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
+      const prueba = u.get("prueba") === "1";
+      const todos: Bono[] = [];
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await db().from("cortesia_bonos").select("*").eq("prueba", prueba).order("id").range(i, i + 999);
+        if (error) return json({ error: explicar(error) }, 500);
+        todos.push(...(data as Bono[]));
+        if (!data || data.length < 1000) break;
+      }
+      const grupos: Record<string, { entidad: string; porcentaje: number; cargadas: number; redimidas: number; pendientes: number; anuladas: number; personas: number; personas_redimidas: number }> = {};
+      for (const b of todos) {
+        const k = `${b.entidad}|${b.porcentaje}`;
+        const g = (grupos[k] ??= { entidad: b.entidad, porcentaje: b.porcentaje, cargadas: 0, redimidas: 0, pendientes: 0, anuladas: 0, personas: 0, personas_redimidas: 0 });
+        g.cargadas++;
+        if (b.estado === "redimida") { g.redimidas++; g.personas_redimidas += b.personas; }
+        else if (b.estado === "pendiente") g.pendientes++;
+        else g.anuladas++;
+        if (b.estado !== "anulada") g.personas += b.personas;
+      }
+      return json({ bonos: todos.reverse(), grupos: Object.values(grupos).sort((a, b) => a.entidad.localeCompare(b.entidad)) });
+    }
+    const cedula = soloDigitos(u.get("cedula"));
+    if (cedula.length < 5) return json({ bonos: [] });
+    const { data, error } = await db().from("cortesia_bonos").select("*")
+      .eq("cedula", cedula).eq("prueba", s.prueba).order("estado").order("id");
+    if (error) return json({ error: explicar(error) }, 500);
+    return json({ bonos: data });
+  } catch (e) { return json({ error: explicar(e) }, 500); }
+}
+
+export async function POST(req: Request) {
+  const s = await sesionActual();
+  if (!s) return json({ error: "Sesión vencida" }, 401);
+  const b = await req.json().catch(() => ({}));
+  try {
+    // ---------- Cargar (admin) ----------
+    if (b.accion === "cargar") {
+      if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
+      const filas: Record<string, unknown>[] = Array.isArray(b.filas) ? b.filas.slice(0, 2000) : [];
+      if (!filas.length) return json({ error: "No hay filas para cargar" }, 400);
+      const ok: Record<string, unknown>[] = [];
+      const errores: { fila: number; error: string }[] = [];
+      filas.forEach((f, i) => {
+        const cedula = soloDigitos(f.cedula);
+        const nombre = texto(f.nombre);
+        const entidad = texto(f.entidad || b.entidad, 60);
+        const pct = Number(String(f.porcentaje ?? b.porcentaje ?? "").replace(/\D/g, ""));
+        const personas = pct === 50 ? 1 : Math.max(1, Math.min(30, Number(f.personas) || 1));
+        const cel = soloDigitos(f.celular, 13).replace(/^57(?=3\d{9}$)/, "");
+        if (cedula.length < 5) return errores.push({ fila: i + 1, error: "cédula inválida" });
+        if (nombre.length < 3) return errores.push({ fila: i + 1, error: "falta el nombre" });
+        if (entidad.length < 2) return errores.push({ fila: i + 1, error: "falta la entidad / grupo" });
+        if (pct !== 50 && pct !== 100) return errores.push({ fila: i + 1, error: "el porcentaje debe ser 100 o 50" });
+        ok.push({ cedula, nombre, celular: /^3\d{9}$/.test(cel) ? cel : null, entidad, porcentaje: pct, personas, notas: texto(f.notas, 200) || null, cargado_por: s.nombre, prueba: b.prueba === true });
+      });
+      if (errores.length) return json({ error: `Revisa ${errores.length} fila(s); no se cargó nada.`, errores }, 400);
+      for (let i = 0; i < ok.length; i += 500) {
+        const { error } = await db().from("cortesia_bonos").insert(ok.slice(i, i + 500));
+        if (error) return json({ error: explicar(error), cargadas: i }, 500);
+      }
+      // Aviso si las cortesías del 100% pendientes superan el tope disponible
+      let aviso: string | null = null;
+      if (b.prueba !== true) {
+        const [{ data: pend }, { data: cfg }, { count: usadas }] = await Promise.all([
+          db().from("cortesia_bonos").select("personas").eq("prueba", false).eq("estado", "pendiente").eq("porcentaje", 100),
+          db().from("config").select("valor").eq("clave", "tope_cortesias").maybeSingle(),
+          db().from("boletas").select("id, compras!inner(canal, prueba)", { count: "exact", head: true })
+            .neq("estado", "anulada").eq("compras.canal", "cortesia").eq("compras.prueba", false),
+        ]);
+        const pendientes = (pend ?? []).reduce((a, x) => a + (x.personas as number), 0);
+        const tope = Number(cfg?.valor ?? 0);
+        if (pendientes + (usadas ?? 0) > tope)
+          aviso = `Ojo: hay ${pendientes} personas en cortesías del 100% pendientes y ya se usaron ${usadas ?? 0}, pero el tope es ${tope}. Sube el tope arriba o algunas no se podrán redimir.`;
+      }
+      return json({ ok: true, cargadas: ok.length, aviso });
+    }
+
+    // ---------- Anular (admin) ----------
+    if (b.accion === "anular") {
+      if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
+      const { data, error } = await db().from("cortesia_bonos").update({ estado: "anulada", notas: texto(b.motivo, 200) || "anulada por " + s.nombre })
+        .eq("id", Number(b.id)).eq("estado", "pendiente").select("id");
+      if (error) return json({ error: explicar(error) }, 500);
+      if (!data?.length) return json({ error: "Sólo se pueden anular cortesías pendientes" }, 400);
+      return json({ ok: true });
+    }
+
+    // ---------- Redimir cortesía 100% ----------
+    if (b.accion === "redimir") {
+      const ingresar = b.ingresar === true || s.rol === "portero";
+      const fecha = ingresar ? hoyBogota() : String(b.fecha_visita || hoyBogota());
+      if (!fechasVenta().includes(fecha))
+        return json({ error: ingresar ? "Hoy no es un día del evento: la cortesía no se puede redimir hoy." : "Fecha de visita no disponible" }, 400);
+      const { data: previo } = await db().from("cortesia_bonos").select("*").eq("id", Number(b.id)).eq("prueba", s.prueba).maybeSingle();
+      if (!previo) return json({ error: "La cortesía no existe" }, 404);
+      const bono0 = previo as Bono;
+      if (bono0.porcentaje !== 100) return json({ error: "Esta cortesía es del 50%: se aplica en taquilla dentro de una venta (la persona paga media entrada)." }, 400);
+      const adultos = Math.max(0, Number(b.adultos) || 0), ninos = Math.max(0, Number(b.ninos) || 0), menores = Math.max(0, Number(b.menores) || 0);
+      const n = adultos + ninos + menores;
+      if (n < 1) return json({ error: "Indica cuántas personas ingresan" }, 400);
+      if (n > bono0.personas) return json({ error: `La cortesía es para ${bono0.personas} persona(s); están intentando ingresar ${n}.` }, 400);
+
+      const { data: t, error: et } = await db().rpc("tomar_bono", { p_id: bono0.id, p_por: s.nombre, p_en: ingresar ? "porteria" : "taquilla", p_prueba: s.prueba });
+      if (et) return json({ error: explicar(et) }, 500);
+      if (!t.ok) {
+        const x = t.bono as Bono | undefined;
+        return json({ error: t.motivo === "redimida"
+          ? `Esta cortesía YA FUE REDIMIDA${x?.redimida_at ? " el " + new Date(x.redimida_at).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : ""}${x?.redimida_por ? " por " + x.redimida_por : ""}.`
+          : t.motivo === "anulada" ? "Esta cortesía fue anulada." : "La cortesía no existe" }, 409);
+      }
+      const d = limpiar({
+        cedula: bono0.cedula, nombre: bono0.nombre, celular: b.celular || bono0.celular || "", fecha_visita: fecha,
+        adultos, ninos, menores, motivo: `Cortesía 100% · ${bono0.entidad}`, acepta_datos: true,
+      }, "cortesia", s.nombre);
+      d.autorizado_por = bono0.cargado_por ?? s.nombre;
+      d.prueba = s.prueba;
+      if (!/^3\d{9}$/.test(d.celular)) d.celular = "";   // sin celular: la entrada se imprime / se muestra
+      const v = validar(d);
+      const r = v ? { error: v.error } : await guardarCompra(d);
+      if (!r.compra) {
+        await db().rpc("liberar_bono", { p_id: bono0.id });
+        return json({ error: r.error ?? "No se pudo redimir" }, 400);
+      }
+      await db().from("cortesia_bonos").update({ compra_id: r.compra.id }).eq("id", bono0.id);
+
+      let ingreso = null;
+      if (ingresar) {
+        const { data } = await db().rpc("validar_grupo", { p_codigo: r.compra.codigo, p_puerta: s.nombre, p_prueba: s.prueba });
+        ingreso = data;
+      }
+      const envio = d.celular ? await notificarCompra(r.compra.id, origenPublico(req)) : { whatsapp: "sin celular" };
+      return json({ ok: true, compra: r.compra, ingreso, envio });
+    }
+    return json({ error: "Acción inválida" }, 400);
+  } catch (e) { return json({ error: explicar(e) }, 500); }
+}

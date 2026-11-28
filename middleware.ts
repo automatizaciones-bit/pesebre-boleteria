@@ -4,7 +4,7 @@ import { COOKIE_SESION, leerSesion } from "./lib/firma";
 // Rutas sólo para administración
 const SOLO_ADMIN = [/^\/panel/, /^\/cortesias/, /^\/api\/panel/, /^\/api\/anular/, /^\/api\/cortesias/, /^\/api\/exportar/, /^\/api\/config/, /^\/api\/verificar/, /^\/api\/whatsapp/, /^\/api\/usuarios/, /^\/api\/capacitacion/];
 // El portero (vigilante) sólo usa la portería
-const PORTERO = [/^\/porteria/, /^\/api\/validar/, /^\/api\/logout/, /^\/$/];
+const PORTERO = [/^\/porteria/, /^\/api\/validar/, /^\/api\/bonos/, /^\/api\/logout/, /^\/$/];
 
 export async function middleware(req: NextRequest) {
   const s = await leerSesion(req.cookies.get(COOKIE_SESION)?.value);

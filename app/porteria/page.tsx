@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fechaLarga } from "@/lib/config";
+import CortesiaCedula from "@/components/CortesiaCedula";
 
 type Res = {
   resultado: string; tipo?: string; nombre?: string; cedula?: string; fecha_visita?: string;
@@ -121,6 +122,9 @@ export default function Porteria() {
   const [camara, setCamara] = useState(false);
   const [historial, setHistorial] = useState<{ h: string; r: string; n?: string }[]>([]);
   const [ingresos, setIngresos] = useState(0);
+  const [cortesia, setCortesia] = useState(false);
+  const [cedCort, setCedCort] = useState("");
+  const [cedBuscar, setCedBuscar] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const ocupado = useRef(false);
   const ultimo = useRef({ t: "", at: 0 });
@@ -156,10 +160,10 @@ export default function Porteria() {
   // Mantener el foco en la caja de texto: el lector USB "escribe" ahí y presiona Enter
   useEffect(() => {
     const i = setInterval(() => {
-      if (!camara && document.activeElement !== inputRef.current) inputRef.current?.focus();
+      if (!camara && !cortesia && document.activeElement !== inputRef.current) inputRef.current?.focus();
     }, 800);
     return () => clearInterval(i);
-  }, [camara]);
+  }, [camara, cortesia]);
 
   // Cámara del celular / tablet
   useEffect(() => {
@@ -187,6 +191,7 @@ export default function Porteria() {
         <h1 style={{ margin: 0 }}>Portería</h1>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="suave">Ingresos en este equipo: <b style={{ color: "var(--oro-claro)", fontSize: "1.3rem" }}>{ingresos}</b></span>
+          <button className="btn sec" onClick={() => { setCortesia((c) => !c); setCedCort(""); setCedBuscar(""); }}>{cortesia ? "✕ Cerrar cortesías" : "🎁 Cortesía por cédula"}</button>
           <button className="btn sec" onClick={() => setCamara((c) => !c)}>{camara ? "⌨️ Usar lector" : "📷 Usar cámara"}</button>
         </div>
       </div>
@@ -198,6 +203,25 @@ export default function Porteria() {
           <input ref={inputRef} className="porteria-entrada" value={entrada} autoFocus autoComplete="off"
             placeholder="Escanea o escribe el código" onChange={(e) => setEntrada(e.target.value)} />
         </form>
+      )}
+
+      {cortesia && (
+        <section className="tarjeta" style={{ marginTop: 14 }}>
+          <h3 style={{ marginTop: 0 }}>🎁 Cortesía por cédula</h3>
+          <form onSubmit={(e) => { e.preventDefault(); setCedBuscar(cedCort); }} style={{ display: "flex", gap: 8 }}>
+            <input inputMode="numeric" value={cedCort} autoFocus placeholder="Cédula de quien tiene la cortesía"
+              onChange={(e) => setCedCort(e.target.value.replace(/\D/g, "").slice(0, 12))} />
+            <button className="btn" disabled={cedCort.length < 5}>Buscar</button>
+          </form>
+          {cedBuscar && <CortesiaCedula modo="porteria" cedula={cedBuscar} onRedimida={(d) => {
+            const r = (d.ingreso ?? { resultado: "error" }) as Res;
+            setRes(r); sonar(r.resultado === "ok");
+            if (r.resultado === "ok") setIngresos((n) => n + 1);
+            setHistorial((h) => [{ h: new Date().toLocaleTimeString("es-CO"), r: r.resultado, n: `🎁 ${r.nombre ?? ""}` }, ...h].slice(0, 10));
+            clearTimeout(limpiar.current);
+            limpiar.current = setTimeout(() => setRes(null), 6000);
+          }} />}
+        </section>
       )}
 
       <Pantalla r={res} />
