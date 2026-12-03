@@ -11,6 +11,48 @@ type Res = {
   verificacion?: string; metodo_pago?: string;
 };
 
+type CompraCed = {
+  id: number; nombre: string; fecha_visita: string; adultos: number; ninos: number; menores: number; canal: string;
+  motivo: string | null; anulada: boolean; estado_pago: string; boletas: { estado: string; usada_at: string | null }[];
+};
+
+/** Entradas compradas por una cédula: si la persona no tiene el QR, se deja ingresar desde aquí. */
+function EntradasCedula({ cedula, onIngreso }: { cedula: string; onIngreso: (r: Res) => void }) {
+  const [lista, setLista] = useState<CompraCed[] | null>(null);
+  const [hoy, setHoy] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const cargar = useCallback(() => {
+    fetch(`/api/ingreso?cedula=${cedula}`, { cache: "no-store" }).then((r) => r.json()).then((d) => { setLista(d.compras ?? []); setHoy(d.hoy ?? ""); }).catch(() => setLista([]));
+  }, [cedula]);
+  useEffect(() => { setLista(null); cargar(); }, [cargar]);
+  if (!lista) return <p className="suave">Buscando…</p>;
+  if (!lista.length) return <div className="aviso" style={{ marginTop: 10 }}>No hay entradas compradas con la cédula {cedula}.</div>;
+  return (
+    <div className="tarjeta" style={{ marginTop: 10, padding: 14 }}>
+      <b>🎟️ Entradas de {lista[0].nombre}</b>
+      {lista.map((c) => {
+        const usadas = c.boletas.filter((b) => b.estado === "usada").length;
+        const validas = c.boletas.filter((b) => b.estado === "valida").length;
+        const esHoy = c.fecha_visita === hoy;
+        return (
+          <div key={c.id} style={{ borderTop: "1px solid #ffffff22", marginTop: 8, paddingTop: 8 }}>
+            <div>N.° {c.id} · {fechaLarga(c.fecha_visita)} · {composicion(c as unknown as Res)}{c.canal === "cortesia" ? " · CORTESÍA" : ""}</div>
+            <div className="suave">{c.anulada ? "✖ ANULADA" : c.estado_pago !== "pagado" ? "⏳ Pago pendiente" : usadas ? `Ya ingresaron ${usadas} de ${c.boletas.length}` : "Sin usar"}</div>
+            {!c.anulada && c.estado_pago === "pagado" && validas > 0 && (esHoy
+              ? <button className="btn" style={{ marginTop: 6 }} disabled={ocupado} onClick={async () => {
+                  setOcupado(true);
+                  const r = await fetch("/api/ingreso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ compra_id: c.id }) });
+                  const d = await r.json().catch(() => ({ resultado: "error" }));
+                  setOcupado(false); onIngreso(d); cargar();
+                }}>✅ Dejar ingresar ({validas})</button>
+              : <div className="aviso" style={{ marginTop: 6 }}>Esta entrada es para otro día: {fechaLarga(c.fecha_visita)}.</div>)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function composicion(r: Res) {
   return [
     r.adultos ? `${r.adultos} adulto${r.adultos > 1 ? "s" : ""}` : "",
@@ -191,7 +233,7 @@ export default function Porteria() {
         <h1 style={{ margin: 0 }}>Portería</h1>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="suave">Ingresos en este equipo: <b style={{ color: "var(--oro-claro)", fontSize: "1.3rem" }}>{ingresos}</b></span>
-          <button className="btn sec" onClick={() => { setCortesia((c) => !c); setCedCort(""); setCedBuscar(""); }}>{cortesia ? "✕ Cerrar cortesías" : "🎁 Cortesía por cédula"}</button>
+          <button className="btn sec" onClick={() => { setCortesia((c) => !c); setCedCort(""); setCedBuscar(""); }}>{cortesia ? "✕ Cerrar búsqueda" : "🔎 Buscar por cédula"}</button>
           <button className="btn sec" onClick={() => setCamara((c) => !c)}>{camara ? "⌨️ Usar lector" : "📷 Usar cámara"}</button>
         </div>
       </div>
@@ -207,12 +249,20 @@ export default function Porteria() {
 
       {cortesia && (
         <section className="tarjeta" style={{ marginTop: 14 }}>
-          <h3 style={{ marginTop: 0 }}>🎁 Cortesía por cédula</h3>
+          <h3 style={{ marginTop: 0 }}>🔎 Buscar por cédula</h3>
+          <p className="suave" style={{ marginTop: -6 }}>Muestra las entradas compradas (por si no tiene el QR) y las cortesías de esa cédula.</p>
           <form onSubmit={(e) => { e.preventDefault(); setCedBuscar(cedCort); }} style={{ display: "flex", gap: 8 }}>
-            <input inputMode="numeric" value={cedCort} autoFocus placeholder="Cédula de quien tiene la cortesía"
+            <input inputMode="numeric" value={cedCort} autoFocus placeholder="Cédula"
               onChange={(e) => setCedCort(e.target.value.replace(/\D/g, "").slice(0, 12))} />
             <button className="btn" disabled={cedCort.length < 5}>Buscar</button>
           </form>
+          {cedBuscar && <EntradasCedula cedula={cedBuscar} onIngreso={(r) => {
+            setRes(r); sonar(r.resultado === "ok");
+            if (r.resultado === "ok") setIngresos((n) => n + 1);
+            setHistorial((h) => [{ h: new Date().toLocaleTimeString("es-CO"), r: r.resultado, n: `🔎 ${r.nombre ?? ""}` }, ...h].slice(0, 10));
+            clearTimeout(limpiar.current);
+            limpiar.current = setTimeout(() => setRes(null), 6000);
+          }} />}
           {cedBuscar && <CortesiaCedula modo="porteria" cedula={cedBuscar} onRedimida={(d) => {
             const r = (d.ingreso ?? { resultado: "error" }) as Res;
             setRes(r); sonar(r.resultado === "ok");

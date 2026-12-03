@@ -12,6 +12,7 @@ export default function Barra({ usuario, rol, prueba }: { usuario: string; rol: 
   const enlaces = rol === "portero" ? [["/porteria", "📷 Portería"]] : [
     ["/taquilla", "🎟️ Taquilla"],
     ["/porteria", "📷 Portería"],
+    ...(rol === "personal" ? [["/taquilla/cortesias", "🎁 Cortesías"]] : []),
     ...(rol === "admin" ? [["/cortesias", "🎁 Cortesías"], ["/panel", "📊 Panel"]] : []),
   ];
   return (
@@ -20,9 +21,11 @@ export default function Barra({ usuario, rol, prueba }: { usuario: string; rol: 
     <header className="barra">
       <img src="/logo.png" alt="Pesebre Tenjo" />
       <nav>
-        {enlaces.map(([href, txt]) => (
-          <Link key={href} href={href} className={ruta.startsWith(href) ? "activo" : ""}>{txt}</Link>
-        ))}
+        {enlaces.map(([href, txt]) => {
+          // se marca el enlace más específico que coincida con la ruta
+          const mejor = enlaces.map(([h]) => h).filter((h) => ruta === h || ruta.startsWith(h + "/")).sort((x, y) => y.length - x.length)[0];
+          return <Link key={href} href={href} className={mejor === href ? "activo" : ""}>{txt}</Link>;
+        })}
       </nav>
       <span className="usuario">👤 {usuario}{rol === "admin" ? " · admin" : rol === "portero" ? " · portería" : ""}</span>
       <button className="btn sec chico" onClick={salir}>Salir</button>

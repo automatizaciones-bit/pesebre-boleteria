@@ -21,7 +21,7 @@ function leerPegado(t: string, entidadDef: string, pctDef: string): Fila[] {
     }));
 }
 
-export default function Bonos() {
+export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
   const [datos, setDatos] = useState<{ bonos: Bono[]; grupos: Grupo[] } | null>(null);
   const [cap, setCap] = useState(false);
   const [pegado, setPegado] = useState("");
@@ -63,9 +63,9 @@ export default function Bonos() {
     <section className="tarjeta" style={{ marginBottom: 20 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h2 style={{ margin: 0 }}>🎟️ Cortesías por cédula (sin fecha)</h2>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        {esAdmin && <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <input type="checkbox" style={{ width: "auto" }} checked={cap} onChange={(e) => setCap(e.target.checked)} /> 🧪 de capacitación
-        </label>
+        </label>}
       </div>
       <p className="suave">
         Se cargan con la cédula de la persona y se redimen <b>el día que llegue</b>, una sola vez:
@@ -139,7 +139,7 @@ export default function Bonos() {
                 <tr key={b.id}>
                   <td>{b.nombre}<br /><span className="suave">{b.cedula}</span></td><td>{b.entidad}</td><td style={{ textAlign: "center" }}>{b.porcentaje}%</td><td style={{ textAlign: "center" }}>{b.personas}</td>
                   <td>{b.estado === "pendiente" ? "⏳ pendiente" : b.estado === "redimida" ? `✅ ${cuando(b.redimida_at)} · ${b.redimida_por ?? ""}` : "✖ anulada"}</td>
-                  <td>{b.estado === "pendiente" && <button className="btn sec chico" onClick={() => anular(b)}>Anular</button>}</td>
+                  <td>{esAdmin && b.estado === "pendiente" && <button className="btn sec chico" onClick={() => anular(b)}>Anular</button>}</td>
                 </tr>
               ))}</tbody>
             </table>

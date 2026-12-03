@@ -29,8 +29,9 @@ export async function GET(req: Request) {
   const u = new URL(req.url).searchParams;
   try {
     if (u.get("lista")) {
-      if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
-      const prueba = u.get("prueba") === "1";
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      // El admin elige el ambiente; los vendedores ven el suyo (real o capacitación)
+      const prueba = s.rol === "admin" ? u.get("prueba") === "1" : s.prueba;
       const todos: Bono[] = [];
       for (let i = 0; ; i += 1000) {
         const { data, error } = await db().from("cortesia_bonos").select("*").eq("prueba", prueba).order("id").range(i, i + 999);
@@ -66,7 +67,8 @@ export async function POST(req: Request) {
   try {
     // ---------- Cargar (admin) ----------
     if (b.accion === "cargar") {
-      if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      const pruebaCarga = s.rol === "admin" ? b.prueba === true : s.prueba;   // un vendedor carga en su ambiente
       const filas: Record<string, unknown>[] = Array.isArray(b.filas) ? b.filas.slice(0, 2000) : [];
       if (!filas.length) return json({ error: "No hay filas para cargar" }, 400);
       const ok: Record<string, unknown>[] = [];
@@ -82,7 +84,7 @@ export async function POST(req: Request) {
         if (nombre.length < 3) return errores.push({ fila: i + 1, error: "falta el nombre" });
         if (entidad.length < 2) return errores.push({ fila: i + 1, error: "falta la entidad / grupo" });
         if (pct !== 50 && pct !== 100) return errores.push({ fila: i + 1, error: "el porcentaje debe ser 100 o 50" });
-        ok.push({ cedula, nombre, celular: /^3\d{9}$/.test(cel) ? cel : null, entidad, porcentaje: pct, personas, notas: texto(f.notas, 200) || null, cargado_por: s.nombre, prueba: b.prueba === true });
+        ok.push({ cedula, nombre, celular: /^3\d{9}$/.test(cel) ? cel : null, entidad, porcentaje: pct, personas, notas: texto(f.notas, 200) || null, cargado_por: s.nombre, prueba: pruebaCarga });
       });
       if (errores.length) return json({ error: `Revisa ${errores.length} fila(s); no se cargó nada.`, errores }, 400);
       for (let i = 0; i < ok.length; i += 500) {
@@ -91,7 +93,7 @@ export async function POST(req: Request) {
       }
       // Aviso si las cortesías del 100% pendientes superan el tope disponible
       let aviso: string | null = null;
-      if (b.prueba !== true) {
+      if (!pruebaCarga) {
         const [{ data: pend }, { data: cfg }, { count: usadas }] = await Promise.all([
           db().from("cortesia_bonos").select("personas").eq("prueba", false).eq("estado", "pendiente").eq("porcentaje", 100),
           db().from("config").select("valor").eq("clave", "tope_cortesias").maybeSingle(),
