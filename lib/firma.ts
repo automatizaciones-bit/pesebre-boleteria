@@ -74,10 +74,19 @@ export async function tokenGrupo(codigo: string): Promise<string> {
   return `PG${codigo}${await firmar("G" + codigo)}`;
 }
 
-/** Reconoce un QR de grupo (PG…) o uno individual antiguo (PT…). null si es falso o está mal leído. */
-export async function verificarToken(entrada: string): Promise<{ tipo: "grupo" | "boleta"; codigo: string } | null> {
+// ---------- QR de cortesía (bono con código de 8 dígitos) ----------
+export async function tokenCortesia(codigo: string): Promise<string> {
+  return `PC${codigo}${await firmar("K" + codigo, 10)}`;
+}
+
+/** Reconoce un QR de grupo (PG…), uno individual antiguo (PT…) o una cortesía (PC…). null si es falso o está mal leído. */
+export async function verificarToken(entrada: string): Promise<{ tipo: "grupo" | "boleta" | "cortesia"; codigo: string } | null> {
   const t = entrada.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (t.length !== 20) return null;
+  if (t.startsWith("PC")) {
+    const c = t.slice(2, 10);
+    return /^\d{8}$/.test(c) && igual(t.slice(10), await firmar("K" + c, 10)) ? { tipo: "cortesia", codigo: c } : null;
+  }
   const codigo = t.slice(2, 12);
   const sig = t.slice(12);
   if (t.startsWith("PG")) return igual(sig, await firmar("G" + codigo)) ? { tipo: "grupo", codigo } : null;

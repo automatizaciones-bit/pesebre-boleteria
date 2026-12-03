@@ -202,3 +202,21 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .franja-capacitacion { background: repeating-linear-gradient(45deg, #e98a15, #e98a15 14px, #d27a0c 14px, #d27a0c 28px); color: #1a1205; font-weight: 800; text-align: center; padding: 7px 12px; font-size: .95rem; position: sticky; top: 0; z-index: 60; }
 .sello-prueba { border: 3px dashed #d92d2d; color: #d92d2d; font-weight: 900; text-align: center; padding: 4px 8px; margin: 6px 0; letter-spacing: .5px; }
 @media print { .franja-capacitacion { display: none; } }
+
+/* ---------- Tarjetas de cortesía ---------- */
+.vales-hoja { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 16px; }
+.vale { background: #fff; color: #111; border: 2px dashed #b88a1e; border-radius: 12px; padding: 12px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+.vale-logo { width: 110px; height: auto; }
+.vale-tipo { font-weight: 900; font-size: 1.25rem; letter-spacing: 1px; color: #7a5410; margin-top: 4px; }
+.vale-det { font-weight: 700; font-size: .95rem; }
+.vale-qr { width: 150px; margin: 8px auto; }
+.vale-qr svg { width: 100%; height: auto; display: block; }
+.vale-num { font-family: monospace; font-size: 1.3rem; font-weight: 800; letter-spacing: 2px; }
+.vale-ent { font-size: .9rem; margin-top: 2px; }
+.vale-pie { font-size: .68rem; color: #555; margin-top: 6px; line-height: 1.25; }
+@media print {
+  body:has(.vales-hoja) .barra, body:has(.vales-hoja) .franja-capacitacion { display: none !important; }
+  body:has(.vales-hoja) { background: #fff !important; }
+  .vales-hoja { grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+  .vales-hoja .vale { border-color: #999; }
+}

@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     const { data: bono } = await db().from("cortesia_bonos").select("*").eq("id", bonoId).eq("prueba", s.prueba).maybeSingle();
     if (!bono) return json({ error: "La cortesía no existe" }, 404);
     if (bono.porcentaje !== 50) return json({ error: "Esa cortesía es del 100%: usa «Redimir cortesía»." }, 400);
-    if (bono.cedula !== d.cedula) return json({ error: "La cortesía del 50% es de otra cédula." }, 400);
+    if (bono.cedula && bono.cedula !== d.cedula) return json({ error: "La cortesía del 50% es de otra cédula." }, 400);
     if (d.adultos + d.ninos < 1) return json({ error: "La cortesía del 50% necesita al menos un adulto o un niño en la compra." }, 400);
     const { data: t, error: et } = await db().rpc("tomar_bono", { p_id: bonoId, p_por: s.nombre, p_en: "taquilla", p_prueba: s.prueba });
     if (et) return json({ error: et.message }, 500);
@@ -40,6 +40,7 @@ export async function POST(req: Request) {
     if (bonoId) await db().rpc("liberar_bono", { p_id: bonoId });
     return json({ error: "Error guardando la venta: " + r.error }, 500);
   }
+  if (bonoId) await db().from("cortesia_bonos").update({ compra_id: r.compra.id, cedula: d.cedula, nombre: d.nombre }).eq("id", bonoId).is("cedula", null);
   if (bonoId) await db().from("cortesia_bonos").update({ compra_id: r.compra.id }).eq("id", bonoId);
   const envio = await notificarCompra(r.compra.id, origenPublico(req));
   return json({ compra: r.compra, envio });

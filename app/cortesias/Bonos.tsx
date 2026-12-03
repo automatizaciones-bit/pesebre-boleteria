@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 type Grupo = { entidad: string; porcentaje: number; cargadas: number; redimidas: number; pendientes: number; anuladas: number; personas: number; personas_redimidas: number };
-type Bono = { id: number; cedula: string; nombre: string; celular: string | null; entidad: string; porcentaje: number; personas: number; estado: string; redimida_at: string | null; redimida_por: string | null; redimida_en: string | null };
+type Lote = { lote: string; entidad: string; porcentaje: number; cantidad: number; pendientes: number; creado: string };
+type Bono = { id: number; codigo: string | null; qr: string | null; cedula: string | null; nombre: string | null; celular: string | null; entidad: string; porcentaje: number; personas: number; estado: string; redimida_at: string | null; redimida_por: string | null; redimida_en: string | null };
 type Fila = { cedula: string; nombre: string; celular: string; entidad: string; porcentaje: string; personas: string };
 
 const cuando = (s: string | null) => (s ? new Date(s).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" }) : "");
@@ -22,7 +23,8 @@ function leerPegado(t: string, entidadDef: string, pctDef: string): Fila[] {
 }
 
 export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
-  const [datos, setDatos] = useState<{ bonos: Bono[]; grupos: Grupo[] } | null>(null);
+  const [datos, setDatos] = useState<{ bonos: Bono[]; grupos: Grupo[]; lotes: Lote[] } | null>(null);
+  const [gen, setGen] = useState({ cantidad: "10", entidad: "", porcentaje: "100", personas: "1" });
   const [cap, setCap] = useState(false);
   const [pegado, setPegado] = useState("");
   const [entidad, setEntidad] = useState("");
@@ -57,7 +59,19 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
     cargar();
   };
 
-  const visibles = (datos?.bonos ?? []).filter((b) => !filtro || b.cedula.includes(filtro.replace(/\D/g, "") || "~") || b.nombre.toLowerCase().includes(filtro.toLowerCase()) || b.entidad.toLowerCase().includes(filtro.toLowerCase()));
+  const f = filtro.toLowerCase(), fd = filtro.replace(/\D/g, "") || "~";
+  const visibles = (datos?.bonos ?? []).filter((b) => !filtro || (b.codigo ?? "").includes(fd) || (b.cedula ?? "").includes(fd) || (b.nombre ?? "").toLowerCase().includes(f) || b.entidad.toLowerCase().includes(f));
+
+  const generar = async () => {
+    setOcupado(true); setMsg(null);
+    const r = await fetch("/api/bonos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "generar", ...gen, prueba: cap }) });
+    const d = await r.json().catch(() => ({}));
+    setOcupado(false);
+    if (!r.ok) { setMsg({ ok: false, txt: d.error || "Error" }); return; }
+    setMsg({ ok: true, txt: `✅ ${d.creados} cortesías generadas con su número y QR.` });
+    cargar();
+    window.open(`/taquilla/cortesias/lote/${encodeURIComponent(d.lote)}`, "_blank");
+  };
 
   return (
     <section className="tarjeta" style={{ marginBottom: 20 }}>
@@ -76,6 +90,32 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
       {msg && <div className={msg.ok ? "aviso" : "error"} style={{ marginBottom: 10 }}>{msg.txt}
         {msg.errores && <ul style={{ margin: "6px 0 0" }}>{msg.errores.slice(0, 15).map((e) => <li key={e.fila}>Fila {e.fila}: {e.error}</li>)}</ul>}</div>}
 
+      {/* Generar con código y QR */}
+      <div className="tarjeta" style={{ background: "#ffffff08", marginBottom: 14 }}>
+        <h3 style={{ marginTop: 0 }}>✨ Generar cortesías con número y QR</h3>
+        <p className="suave" style={{ marginTop: -6 }}>Cada una queda con un número único de 8 dígitos y su QR. Se imprimen como tarjetas o se mandan por WhatsApp. Al llegar, se escanea o se digita el número y se registra el nombre y la cédula de quien la usa.</p>
+        <div className="fila">
+          <div><label>Cantidad</label><input inputMode="numeric" value={gen.cantidad} onChange={(e) => setGen({ ...gen, cantidad: e.target.value.replace(/\D/g, "").slice(0, 3) })} /></div>
+          <div><label>Entidad / para quién</label><input value={gen.entidad} onChange={(e) => setGen({ ...gen, entidad: e.target.value })} placeholder="Ej: Alcaldía de Tenjo" /></div>
+        </div>
+        <div className="fila">
+          <div><label>Tipo</label><select value={gen.porcentaje} onChange={(e) => setGen({ ...gen, porcentaje: e.target.value })}><option value="100">100% (gratis)</option><option value="50">50% (media entrada)</option></select></div>
+          <div><label>Personas por cortesía</label><input inputMode="numeric" disabled={gen.porcentaje === "50"} value={gen.porcentaje === "50" ? "1" : gen.personas} onChange={(e) => setGen({ ...gen, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
+        </div>
+        <button className="btn" style={{ marginTop: 10 }} disabled={ocupado || !(Number(gen.cantidad) >= 1) || gen.entidad.trim().length < 2} onClick={generar}>
+          Generar {gen.cantidad || 0} cortesía(s)
+        </button>
+        {datos && datos.lotes.length > 0 && (
+          <table className="grupo-tabla" style={{ width: "100%", marginTop: 12 }}>
+            <thead><tr><th style={{ textAlign: "left" }}>Lote</th><th style={{ textAlign: "left" }}>Entidad</th><th>%</th><th>Cantidad</th><th>Sin usar</th><th></th></tr></thead>
+            <tbody>{datos.lotes.map((l) => (
+              <tr key={l.lote}><td>{cuando(l.creado)}</td><td>{l.entidad}</td><td style={{ textAlign: "center" }}>{l.porcentaje}%</td><td style={{ textAlign: "center" }}>{l.cantidad}</td><td style={{ textAlign: "center" }}>{l.pendientes}</td>
+                <td><a className="btn sec chico" target="_blank" rel="noreferrer" href={`/taquilla/cortesias/lote/${encodeURIComponent(l.lote)}`}>Ver · imprimir · WhatsApp</a></td></tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+
       {/* Resumen por entidad */}
       {datos && datos.grupos.length > 0 && (
         <table className="grupo-tabla" style={{ width: "100%", marginBottom: 14 }}>
@@ -88,7 +128,7 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
       )}
 
       <details>
-        <summary style={{ cursor: "pointer", fontWeight: 700 }}>📋 Cargar lista desde Excel</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>📋 Cargar lista por cédula desde Excel (opcional)</summary>
         <p className="suave">Copia las filas en Excel y pégalas aquí. Columnas en este orden: <b>cédula · nombre · celular · entidad · porcentaje (100 o 50) · personas</b>.
           Si una columna va vacía se usa lo que pongas abajo. En las del 50% las personas siempre son 1.</p>
         <div className="fila">
@@ -111,7 +151,7 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
       </details>
 
       <details style={{ marginTop: 10 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 700 }}>➕ Agregar una sola</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>➕ Agregar una sola por cédula (opcional)</summary>
         <div className="fila">
           <div><label>Cédula</label><input inputMode="numeric" value={uno.cedula} onChange={(e) => setUno({ ...uno, cedula: e.target.value.replace(/\D/g, "").slice(0, 12) })} /></div>
           <div><label>Nombre</label><input value={uno.nombre} onChange={(e) => setUno({ ...uno, nombre: e.target.value })} /></div>
@@ -131,13 +171,13 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
       {/* Listado */}
       {datos && datos.bonos.length > 0 && (
         <div style={{ marginTop: 14 }}>
-          <input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Buscar por cédula, nombre o entidad" />
+          <input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Buscar por número, cédula, nombre o entidad" />
           <div style={{ maxHeight: 360, overflow: "auto", marginTop: 8 }}>
             <table className="grupo-tabla" style={{ width: "100%" }}>
               <thead><tr><th style={{ textAlign: "left" }}>Persona</th><th style={{ textAlign: "left" }}>Entidad</th><th>%</th><th>Pers.</th><th style={{ textAlign: "left" }}>Estado</th><th></th></tr></thead>
               <tbody>{visibles.slice(0, 300).map((b) => (
                 <tr key={b.id}>
-                  <td>{b.nombre}<br /><span className="suave">{b.cedula}</span></td><td>{b.entidad}</td><td style={{ textAlign: "center" }}>{b.porcentaje}%</td><td style={{ textAlign: "center" }}>{b.personas}</td>
+                  <td>{b.codigo && <><b style={{ letterSpacing: 1 }}>N.° {b.codigo}</b>{b.qr && <> · <a href={`/cortesia/${b.qr}`} target="_blank" rel="noreferrer">ver</a></>}<br /></>}{b.nombre ?? <span className="suave">(sin usar)</span>}{b.cedula && <><br /><span className="suave">{b.cedula}</span></>}</td><td>{b.entidad}</td><td style={{ textAlign: "center" }}>{b.porcentaje}%</td><td style={{ textAlign: "center" }}>{b.personas}</td>
                   <td>{b.estado === "pendiente" ? "⏳ pendiente" : b.estado === "redimida" ? `✅ ${cuando(b.redimida_at)} · ${b.redimida_por ?? ""}` : "✖ anulada"}</td>
                   <td>{esAdmin && b.estado === "pendiente" && <button className="btn sec chico" onClick={() => anular(b)}>Anular</button>}</td>
                 </tr>

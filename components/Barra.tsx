@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 export default function Barra({ usuario, rol, prueba }: { usuario: string; rol: "admin" | "personal" | "portero"; prueba?: boolean }) {
   const ruta = usePathname();
-  if (ruta.startsWith("/c/") || ruta === "/login" || ruta.startsWith("/comprar") || ruta === "/privacidad") return null;
+  if (ruta.startsWith("/c/") || ruta.startsWith("/cortesia/") || ruta === "/login" || ruta.startsWith("/comprar") || ruta === "/privacidad") return null;
   const salir = async () => {
     await fetch("/api/logout", { method: "POST" });
     location.href = "/login";

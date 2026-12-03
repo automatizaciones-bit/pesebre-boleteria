@@ -1,5 +1,6 @@
 "use client";
 import CortesiaCedula, { Bono } from "@/components/CortesiaCedula";
+import CanjeCortesia, { BonoCodigo } from "@/components/CanjeCortesia";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GrupoPantalla, ZonaImpresion } from "@/components/Boletas";
 import { Compra, linkWhatsApp } from "@/components/tipos";
@@ -159,6 +160,15 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [sinPermiso, setSinPermiso] = useState(false);
   const [cedulaConsulta, setCedulaConsulta] = useState("");   // cédula ya escrita: busca cortesías
   const [bono50, setBono50] = useState<Bono | null>(null);
+  const [codCort, setCodCort] = useState("");
+  const [canje, setCanje] = useState<BonoCodigo | null>(null);
+  const [errCort, setErrCort] = useState("");
+  const buscarCortesia = async () => {
+    setErrCort(""); setCanje(null);
+    const r = await fetch(`/api/bonos?codigo=${encodeURIComponent(codCort.trim())}`, { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) setErrCort(d.error || "No se encontró"); else setCanje(d.bono);
+  };
   const cedulaRef = useRef<HTMLInputElement>(null);
   const fotoRef = useRef<HTMLInputElement>(null);
 
@@ -187,7 +197,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
 
   // Cliente frecuente: al salir de la cédula, autocompleta nombre, celular y correo
   const buscarCliente = async () => {
-    if (cedula !== cedulaConsulta) { setCedulaConsulta(cedula); setBono50(null); }
+    if (cedula !== cedulaConsulta) { setCedulaConsulta(cedula); if (bono50?.cedula) setBono50(null); }
     if (cedula.length < 5 || nombre) return;
     try {
       const r = await fetch(`/api/buscar?q=${cedula}`);
@@ -273,6 +283,20 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
         <div className="grid-2">
           <form className="tarjeta" onSubmit={vender} style={bloqueada ? { opacity: .45, pointerEvents: "none" } : undefined}>
             <h1>Nueva venta</h1>
+            <div style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+              <input value={codCort} placeholder="🎁 N.° de cortesía (o escanea su QR)" style={{ flex: 1 }}
+                onChange={(e) => setCodCort(e.target.value.slice(0, 40))}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (codCort.trim()) buscarCortesia(); } }} />
+              <button type="button" className="btn sec" disabled={!codCort.trim()} onClick={buscarCortesia}>Buscar</button>
+            </div>
+            {errCort && <div className="error">{errCort}</div>}
+            {canje && <CanjeCortesia bono={canje} modo="taquilla" fecha={fecha} onCerrar={() => { setCanje(null); setCodCort(""); }}
+              onAplicar50={(b) => { setBono50({ ...(b as unknown as Bono) }); setCanje(null); setCodCort(""); }}
+              onRedimida={(d) => {
+                setCanje(null); setCodCort("");
+                setCompra(d.compra); setEnvio((d.envio ?? null) as Envio | null); setImprimir("boletas");
+                if (autoImprimir) setTimeout(() => window.print(), 250);
+              }} />}
             <div className="fila">
               <div>
                 <label>Cédula del comprador</label>

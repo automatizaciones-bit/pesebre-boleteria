@@ -2,6 +2,7 @@ import { db, json, sesionActual, explicar } from "@/lib/db";
 import { guardarCompra, limpiar, validar } from "@/lib/ventas";
 import { notificarCompra, origenPublico } from "@/lib/notificar";
 import { fechasVenta, hoyBogota } from "@/lib/config";
+import { tokenCortesia, verificarToken } from "@/lib/firma";
 
 export const dynamic = "force-dynamic";
 
@@ -15,13 +16,27 @@ export const dynamic = "force-dynamic";
 //  La del 50% se aplica dentro de una venta normal: /api/ventas con bono_id.
 
 type Bono = {
-  id: number; cedula: string; nombre: string; celular: string | null; entidad: string; porcentaje: 50 | 100;
+  id: number; codigo: string | null; lote: string | null; cedula: string | null; nombre: string | null; celular: string | null; entidad: string; porcentaje: 50 | 100;
   personas: number; estado: string; compra_id: number | null; redimida_at: string | null; redimida_por: string | null;
   redimida_en: string | null; cargado_por: string | null; notas: string | null; prueba: boolean; created_at: string;
 };
 
 const soloDigitos = (v: unknown, max = 12) => String(v ?? "").replace(/\D/g, "").slice(0, max);
 const texto = (v: unknown, max = 80) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+const nuevoCodigo = () => String(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000));
+
+/** Lee un código de cortesía: los 8 dígitos digitados o el QR (PC…). */
+async function leerCodigo(v: unknown): Promise<string | null> {
+  const t = String(v ?? "").trim();
+  if (/^\d{8}$/.test(t.replace(/\D/g, "")) && !/[a-z]/i.test(t)) return t.replace(/\D/g, "");
+  const q = await verificarToken(t);
+  return q?.tipo === "cortesia" ? q.codigo : null;
+}
+
+/** Para mostrar/compartir: agrega el QR firmado y el enlace público de cada bono con código. */
+async function conQr<T extends { codigo: string | null }>(b: T) {
+  return { ...b, qr: b.codigo ? await tokenCortesia(b.codigo) : null };
+}
 
 export async function GET(req: Request) {
   const s = await sesionActual();
@@ -49,7 +64,29 @@ export async function GET(req: Request) {
         else g.anuladas++;
         if (b.estado !== "anulada") g.personas += b.personas;
       }
-      return json({ bonos: todos.reverse(), grupos: Object.values(grupos).sort((a, b) => a.entidad.localeCompare(b.entidad)) });
+      const lotes: Record<string, { lote: string; entidad: string; porcentaje: number; cantidad: number; pendientes: number; creado: string }> = {};
+      for (const b of todos) if (b.lote) {
+        const l = (lotes[b.lote] ??= { lote: b.lote, entidad: b.entidad, porcentaje: b.porcentaje, cantidad: 0, pendientes: 0, creado: b.created_at });
+        l.cantidad++; if (b.estado === "pendiente") l.pendientes++;
+      }
+      return json({
+        bonos: await Promise.all(todos.reverse().map(conQr)),
+        grupos: Object.values(grupos).sort((a, b) => a.entidad.localeCompare(b.entidad)),
+        lotes: Object.values(lotes).sort((a, b) => b.creado.localeCompare(a.creado)),
+      });
+    }
+    if (u.get("codigo")) {
+      const codigo = await leerCodigo(u.get("codigo"));
+      if (!codigo) return json({ error: "Código de cortesía inválido (son 8 dígitos)" }, 400);
+      const { data } = await db().from("cortesia_bonos").select("*").eq("codigo", codigo).eq("prueba", s.prueba).maybeSingle();
+      if (!data) return json({ error: `No existe una cortesía con el código ${codigo}` }, 404);
+      return json({ bono: await conQr(data as Bono) });
+    }
+    if (u.get("lote")) {
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      const { data, error } = await db().from("cortesia_bonos").select("*").eq("lote", u.get("lote")).eq("prueba", s.rol === "admin" ? u.get("prueba") === "1" : s.prueba).order("id");
+      if (error) return json({ error: explicar(error) }, 500);
+      return json({ bonos: await Promise.all((data as Bono[]).map(conQr)) });
     }
     const cedula = soloDigitos(u.get("cedula"));
     if (cedula.length < 5) return json({ bonos: [] });
@@ -108,6 +145,34 @@ export async function POST(req: Request) {
       return json({ ok: true, cargadas: ok.length, aviso });
     }
 
+    // ---------- Generar bonos con código y QR (virtuales o para imprimir) ----------
+    if (b.accion === "generar") {
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      const cantidad = Math.floor(Number(b.cantidad) || 0);
+      const entidad = texto(b.entidad, 60);
+      const pct = Number(b.porcentaje);
+      const personas = pct === 50 ? 1 : Math.max(1, Math.min(30, Number(b.personas) || 1));
+      if (cantidad < 1 || cantidad > 500) return json({ error: "Cantidad entre 1 y 500 por lote" }, 400);
+      if (entidad.length < 2) return json({ error: "Escribe la entidad / para quién son" }, 400);
+      if (pct !== 50 && pct !== 100) return json({ error: "El porcentaje debe ser 100 o 50" }, 400);
+      const prueba = s.rol === "admin" ? b.prueba === true : s.prueba;
+      const lote = `${new Date().toLocaleString("sv-SE", { timeZone: "America/Bogota" }).slice(0, 16).replace(/\D/g, "")}-${crypto.getRandomValues(new Uint16Array(1))[0].toString(36)}`;
+      const creados: string[] = [];
+      for (let intento = 0; creados.length < cantidad && intento < 6; intento++) {
+        const faltan = cantidad - creados.length;
+        const cods = Array.from(new Set(Array.from({ length: faltan }, nuevoCodigo)));
+        const { data: ya } = await db().from("cortesia_bonos").select("codigo").in("codigo", cods);
+        const libres = cods.filter((c) => !(ya ?? []).some((x) => x.codigo === c));
+        if (!libres.length) continue;
+        const { error } = await db().from("cortesia_bonos").insert(libres.map((codigo) => ({
+          codigo, lote, entidad, porcentaje: pct, personas, cargado_por: s.nombre, prueba, notas: texto(b.notas, 200) || null,
+        })));
+        if (!error) creados.push(...libres);
+        else if (error.code !== "23505") return json({ error: explicar(error) }, 500);
+      }
+      return json({ ok: true, lote, creados: creados.length });
+    }
+
     // ---------- Anular (admin) ----------
     if (b.accion === "anular") {
       if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
@@ -124,7 +189,9 @@ export async function POST(req: Request) {
       const fecha = ingresar ? hoyBogota() : String(b.fecha_visita || hoyBogota());
       if (!fechasVenta().includes(fecha))
         return json({ error: ingresar ? "Hoy no es un día del evento: la cortesía no se puede redimir hoy." : "Fecha de visita no disponible" }, 400);
-      const { data: previo } = await db().from("cortesia_bonos").select("*").eq("id", Number(b.id)).eq("prueba", s.prueba).maybeSingle();
+      const porCodigo = b.codigo ? await leerCodigo(b.codigo) : null;
+      const q = db().from("cortesia_bonos").select("*").eq("prueba", s.prueba);
+      const { data: previo } = await (porCodigo ? q.eq("codigo", porCodigo) : q.eq("id", Number(b.id))).maybeSingle();
       if (!previo) return json({ error: "La cortesía no existe" }, 404);
       const bono0 = previo as Bono;
       if (bono0.porcentaje !== 100) return json({ error: "Esta cortesía es del 50%: se aplica en taquilla dentro de una venta (la persona paga media entrada)." }, 400);
@@ -133,16 +200,24 @@ export async function POST(req: Request) {
       if (n < 1) return json({ error: "Indica cuántas personas ingresan" }, 400);
       if (n > bono0.personas) return json({ error: `La cortesía es para ${bono0.personas} persona(s); están intentando ingresar ${n}.` }, 400);
 
+      if (soloDigitos(b.cedula || bono0.cedula, 12).length < 5 || texto(b.nombre || bono0.nombre).length < 3)
+        return json({ error: "Escribe el nombre y la cédula de quien usa la cortesía" }, 400);
       const { data: t, error: et } = await db().rpc("tomar_bono", { p_id: bono0.id, p_por: s.nombre, p_en: ingresar ? "porteria" : "taquilla", p_prueba: s.prueba });
       if (et) return json({ error: explicar(et) }, 500);
       if (!t.ok) {
         const x = t.bono as Bono | undefined;
         return json({ error: t.motivo === "redimida"
           ? `Esta cortesía YA FUE REDIMIDA${x?.redimida_at ? " el " + new Date(x.redimida_at).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : ""}${x?.redimida_por ? " por " + x.redimida_por : ""}.`
-          : t.motivo === "anulada" ? "Esta cortesía fue anulada." : "La cortesía no existe" }, 409);
+          : t.motivo === "anulada" ? "Esta cortesía fue anulada." : "La cortesía no existe", bono: x }, 409);
+      }
+      // Quien redime: se registra como dato (no se comprueba que sea el dueño)
+      const cedulaR = soloDigitos(b.cedula) || bono0.cedula || "";
+      const nombreR = texto(b.nombre) || bono0.nombre || "";
+      if (cedulaR.length < 5 || nombreR.length < 3) {
+        return json({ error: "Escribe el nombre y la cédula de quien usa la cortesía" }, 400);
       }
       const d = limpiar({
-        cedula: bono0.cedula, nombre: bono0.nombre, celular: b.celular || bono0.celular || "", fecha_visita: fecha,
+        cedula: cedulaR, nombre: nombreR, celular: b.celular || bono0.celular || "", fecha_visita: fecha,
         adultos, ninos, menores, motivo: `Cortesía 100% · ${bono0.entidad}`, acepta_datos: true,
       }, "cortesia", s.nombre);
       d.autorizado_por = bono0.cargado_por ?? s.nombre;
@@ -154,7 +229,7 @@ export async function POST(req: Request) {
         await db().rpc("liberar_bono", { p_id: bono0.id });
         return json({ error: r.error ?? "No se pudo redimir" }, 400);
       }
-      await db().from("cortesia_bonos").update({ compra_id: r.compra.id }).eq("id", bono0.id);
+      await db().from("cortesia_bonos").update({ compra_id: r.compra.id, cedula: bono0.cedula ?? cedulaR, nombre: bono0.nombre ?? nombreR }).eq("id", bono0.id);
 
       let ingreso = null;
       if (ingresar) {

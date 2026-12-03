@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fechaLarga } from "@/lib/config";
 import CortesiaCedula from "@/components/CortesiaCedula";
+import CanjeCortesia, { BonoCodigo } from "@/components/CanjeCortesia";
 
 type Res = {
   resultado: string; tipo?: string; nombre?: string; cedula?: string; fecha_visita?: string;
@@ -9,6 +10,7 @@ type Res = {
   canal?: string; motivo?: string;
   grupo?: boolean; ingresaron_ahora?: number; adultos?: number; ninos?: number; menores?: number;
   verificacion?: string; metodo_pago?: string;
+  bono?: BonoCodigo; codigo?: string;
 };
 
 type CompraCed = {
@@ -143,6 +145,9 @@ function Pantalla({ r }: { r: Res | null }) {
     case "no_existe": return (
       <div className="resultado malo"><div className="grande">✖ NO REGISTRADA</div><div className="medio">La boleta no existe en el sistema</div></div>
     );
+    case "cortesia_no_existe": return (
+      <div className="resultado malo"><div className="grande">✖ CORTESÍA NO EXISTE</div><div className="medio">No hay ninguna cortesía con el número {r.codigo}. Revisa que esté bien digitado.</div></div>
+    );
     case "es_prueba": return (
       <div className="resultado malo"><div className="grande">✖ QR DE CAPACITACIÓN</div><div className="medio">Es una entrada de práctica del personal. NO es válida para ingresar.</div>{r.nombre && <div>{r.nombre}</div>}</div>
     );
@@ -167,6 +172,7 @@ export default function Porteria() {
   const [cortesia, setCortesia] = useState(false);
   const [cedCort, setCedCort] = useState("");
   const [cedBuscar, setCedBuscar] = useState("");
+  const [canje, setCanje] = useState<BonoCodigo | null>(null);   // cortesía escaneada / digitada
   const inputRef = useRef<HTMLInputElement>(null);
   const ocupado = useRef(false);
   const ultimo = useRef({ t: "", at: 0 });
@@ -191,6 +197,10 @@ export default function Porteria() {
       ultimo.current = { t: "", at: 0 }; // permitir reintento inmediato
     }
     ocupado.current = false;
+    if (r.resultado === "cortesia" && r.bono) {        // se muestra la cortesía para redimirla
+      setRes(null); setCanje(r.bono); sonar(r.bono.estado === "pendiente");
+      return;
+    }
     setRes(r);
     sonar(r.resultado === "ok");
     if (r.resultado === "ok") setIngresos((n) => n + 1);
@@ -202,10 +212,10 @@ export default function Porteria() {
   // Mantener el foco en la caja de texto: el lector USB "escribe" ahí y presiona Enter
   useEffect(() => {
     const i = setInterval(() => {
-      if (!camara && !cortesia && document.activeElement !== inputRef.current) inputRef.current?.focus();
+      if (!camara && !cortesia && !canje && document.activeElement !== inputRef.current) inputRef.current?.focus();
     }, 800);
     return () => clearInterval(i);
-  }, [camara, cortesia]);
+  }, [camara, cortesia, canje]);
 
   // Cámara del celular / tablet
   useEffect(() => {
@@ -243,7 +253,7 @@ export default function Porteria() {
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); procesar(entrada); setEntrada(""); }} style={{ marginTop: 14 }}>
           <input ref={inputRef} className="porteria-entrada" value={entrada} autoFocus autoComplete="off"
-            placeholder="Escanea o escribe el código" onChange={(e) => setEntrada(e.target.value)} />
+            placeholder="Escanea el QR o digita el N.° de cortesía" onChange={(e) => setEntrada(e.target.value)} />
         </form>
       )}
 
@@ -273,6 +283,16 @@ export default function Porteria() {
           }} />}
         </section>
       )}
+
+      {canje && <CanjeCortesia bono={canje} modo="porteria" onCerrar={() => setCanje(null)} onRedimida={(d) => {
+        setCanje(null);
+        const r = (d.ingreso ?? { resultado: "error" }) as Res;
+        setRes(r); sonar(r.resultado === "ok");
+        if (r.resultado === "ok") setIngresos((x) => x + 1);
+        setHistorial((h) => [{ h: new Date().toLocaleTimeString("es-CO"), r: r.resultado, n: `🎁 ${r.nombre ?? ""}` }, ...h].slice(0, 10));
+        clearTimeout(limpiar.current);
+        limpiar.current = setTimeout(() => setRes(null), 6000);
+      }} />}
 
       <Pantalla r={res} />
 

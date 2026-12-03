@@ -1,5 +1,5 @@
 import { explicar, db, json, sesionActual } from "@/lib/db";
-import { verificarToken } from "@/lib/firma";
+import { tokenCortesia, verificarToken } from "@/lib/firma";
 
 export async function POST(req: Request) {
   const s = await sesionActual();
@@ -9,8 +9,17 @@ export async function POST(req: Request) {
   const { token } = await req.json().catch(() => ({}));
   const leido = String(token ?? "").slice(0, 200);
 
+  // 0) Cortesía: QR de bono (PC…) o los 8 dígitos digitados → se muestra para redimirla (no entra todavía)
+  const soloNum = leido.trim();
+  const v0 = /^\d{8}$/.test(soloNum) ? { tipo: "cortesia" as const, codigo: soloNum } : null;
   // 1) La firma se revisa ANTES de tocar la base de datos: un QR inventado nunca pasa.
-  const v = await verificarToken(leido);
+  const v = v0 ?? await verificarToken(leido);
+  if (v?.tipo === "cortesia") {
+    const { data: bono } = await db().from("cortesia_bonos").select("*").eq("codigo", v.codigo).maybeSingle();
+    if (!bono) return json({ resultado: "cortesia_no_existe", codigo: v.codigo });
+    if (bono.prueba !== s.prueba) return json({ resultado: bono.prueba ? "es_prueba" : "es_real" });
+    return json({ resultado: "cortesia", bono: { ...bono, qr: await tokenCortesia(v.codigo) } });
+  }
   if (!v) {
     await Promise.resolve().then(() => db().from("escaneos").insert({ codigo: leido.slice(0, 40), resultado: "firma_invalida", puerta, prueba: s.prueba })).catch(() => {});
     return json({ resultado: "firma_invalida" });
