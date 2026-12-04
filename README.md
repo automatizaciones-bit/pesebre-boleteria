@@ -80,3 +80,5 @@ La taquilla exige la referencia y permite tomar foto del comprobante. La venta q
 - Factura electrónica automática vía proveedor tecnológico. Hoy se capturan los datos de quien la pide y salen en el Excel.
 - Envío automático por WhatsApp (API oficial de Meta).
 - Modo sin conexión en portería.
+
+<!-- Precios 30.000 / 15.000 y modo real desde el 4 de diciembre de 2026 -->
