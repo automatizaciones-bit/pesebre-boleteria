@@ -10,8 +10,8 @@ export const NOMBRE_TIPO: Record<TipoBoleta, string> = {
 
 export function precios() {
   return {
-    adulto: Number(process.env.PRECIO_ADULTO ?? 40000),
-    nino: Number(process.env.PRECIO_NINO ?? 20000),
+    adulto: Number(process.env.PRECIO_ADULTO ?? 30000),
+    nino: Number(process.env.PRECIO_NINO ?? 15000),
     menor: 0,
   };
 }
@@ -51,8 +51,8 @@ export function pesos(n: number): string {
 }
 
 // ---------- Descuento por grupo grande (automático) ----------
-// Cuenta las entradas que se pagan (adultos + niños). Desde 6 → 10%, desde 20 → 20%, desde 50 → 30%.
-export const DESCUENTOS_GRUPO: [number, number][] = [[50, 30], [20, 20], [6, 10]];
+// Cuenta las entradas que se pagan (adultos + niños). Desde 6 → 10%, desde 10 → 20%, desde 50 → 30%.
+export const DESCUENTOS_GRUPO: [number, number][] = [[50, 30], [10, 20], [6, 10]];
 export function descuentoGrupo(pagas: number): number {
   for (const [desde, pct] of DESCUENTOS_GRUPO) if (pagas >= desde) return pct;
   return 0;
