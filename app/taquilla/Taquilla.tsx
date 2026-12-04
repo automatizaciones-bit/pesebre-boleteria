@@ -281,10 +281,9 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
             </div>
           </div>
         )}
-        <div className="grid-2">
-          <form className="tarjeta" onSubmit={vender} style={bloqueada ? { opacity: .45, pointerEvents: "none" } : undefined}>
-            <h1>Nueva venta</h1>
-            <div style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+        {/* Cortesías: fuera del formulario de venta, para que se puedan redimir aunque no haya caja abierta */}
+        <div className="tarjeta" style={{ marginBottom: 14, padding: "14px 16px" }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 0 }}>
               <input value={codCort} placeholder="🎁 N.° de cortesía (o escanea su QR)" style={{ flex: 1 }}
                 onChange={(e) => setCodCort(e.target.value.slice(0, 40))}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (codCort.trim()) buscarCortesia(); } }} />
@@ -298,6 +297,10 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
                 setCompra(d.compra); setEnvio((d.envio ?? null) as Envio | null); setImprimir("boletas");
                 if (autoImprimir) setTimeout(() => window.print(), 250);
               }} />}
+        </div>
+        <div className="grid-2">
+          <form className="tarjeta" onSubmit={vender} style={bloqueada ? { opacity: .45, pointerEvents: "none" } : undefined}>
+            <h1>Nueva venta</h1>
             <div className="fila">
               <div>
                 <label>Cédula del comprador</label>
