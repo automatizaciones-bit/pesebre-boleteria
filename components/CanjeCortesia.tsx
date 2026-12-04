@@ -38,6 +38,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
   const [nombre, setNombre] = useState(bono.nombre ?? "");
   const [cedula, setCedula] = useState(bono.cedula ?? "");
   const [celular, setCelular] = useState("");
+  const [email, setEmail] = useState("");
   const [cant, setCant] = useState({ adultos: bono.personas, ninos: 0, menores: 0 });
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -48,7 +49,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
     setOcupado(true); setError("");
     const r = await fetch("/api/bonos", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accion: "redimir", id: bono.id, nombre, cedula, celular, ...cant, ingresar: modo === "porteria", fecha_visita: fecha }),
+      body: JSON.stringify({ accion: "redimir", id: bono.id, nombre, cedula, celular, email, ...cant, ingresar: modo === "porteria", fecha_visita: fecha }),
     });
     const d = await r.json().catch(() => ({}));
     setOcupado(false);
@@ -92,8 +93,12 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
             <div><label>Nombre</label><input value={nombre} onChange={(e) => setNombre(e.target.value)} autoFocus /></div>
             <div><label>Cédula</label><input inputMode="numeric" value={cedula} onChange={(e) => setCedula(e.target.value.replace(/\D/g, "").slice(0, 12))} /></div>
           </div>
-          {modo === "taquilla" && <><label>Celular (opcional, le llega el QR por WhatsApp)</label>
-            <input inputMode="tel" value={celular} onChange={(e) => setCelular(e.target.value.replace(/\D/g, "").slice(0, 10))} /></>}
+          <div className="fila">
+            <div><label>Celular (opcional: le llega la entrada por WhatsApp)</label>
+              <input inputMode="tel" value={celular} onChange={(e) => setCelular(e.target.value.replace(/\D/g, "").slice(0, 10))} /></div>
+            <div><label>Correo (opcional)</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} /></div>
+          </div>
           {bono.personas > 1 && (
             <div style={{ marginTop: 8 }}>
               <Paso t="Adultos" v={cant.adultos} set={(v) => setCant({ ...cant, adultos: v })} puedeSumar={n < bono.personas} />

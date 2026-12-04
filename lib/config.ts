@@ -49,3 +49,33 @@ export function fechaLarga(iso: string): string {
 export function pesos(n: number): string {
   return "$" + new Intl.NumberFormat("es-CO").format(n);
 }
+
+// ---------- Descuento por grupo grande (automático) ----------
+// Cuenta las entradas que se pagan (adultos + niños). Desde 6 → 10%, desde 20 → 20%, desde 50 → 30%.
+export const DESCUENTOS_GRUPO: [number, number][] = [[50, 30], [20, 20], [6, 10]];
+export function descuentoGrupo(pagas: number): number {
+  for (const [desde, pct] of DESCUENTOS_GRUPO) if (pagas >= desde) return pct;
+  return 0;
+}
+
+/**
+ * Precio final de cada entrada de una compra. Lo usan el servidor (lo que se cobra) y las pantallas (lo que se muestra),
+ * así siempre coinciden. mitad = cortesía del 50% (una entrada a mitad de precio).
+ */
+export function calcularCompra(o: { adultos: number; ninos: number; menores: number; mitad?: boolean }, p: { adulto: number; nino: number }) {
+  const lista: { tipo: TipoBoleta; precio: number }[] = [];
+  for (let i = 0; i < o.adultos; i++) lista.push({ tipo: "adulto", precio: p.adulto });
+  for (let i = 0; i < o.ninos; i++) lista.push({ tipo: "nino", precio: p.nino });
+  for (let i = 0; i < o.menores; i++) lista.push({ tipo: "menor", precio: 0 });
+  const bruto = lista.reduce((a, b) => a + b.precio, 0);
+  let mitad = 0;
+  if (o.mitad) {
+    const b = lista.find((x) => x.tipo === "adulto") ?? lista.find((x) => x.tipo === "nino");
+    if (b) { mitad = b.precio - Math.round(b.precio / 2); b.precio = Math.round(b.precio / 2); }
+  }
+  const pct = descuentoGrupo(o.adultos + o.ninos);
+  const antes = lista.reduce((a, b) => a + b.precio, 0);
+  if (pct) for (const b of lista) b.precio = Math.round((b.precio * (100 - pct)) / 100);
+  const total = lista.reduce((a, b) => a + b.precio, 0);
+  return { lista, bruto, mitad, pct, descuento: antes - total, total };
+}

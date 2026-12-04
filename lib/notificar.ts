@@ -8,20 +8,20 @@ import { NOMBRE_METODO } from "./cierre";
 export type ResultadoEnvio = { correo: string; whatsapp: string };
 
 /** Detalle del recibo con valores: "2 adultos × $40.000 = $80.000 · 1 niño (6-14) × $20.000 = $20.000" */
-export function detalleRecibo(c: { canal?: string; adultos: number; ninos: number; menores: number; boletas?: { tipo: string; precio: number }[] }) {
+export function detalleRecibo(c: { canal?: string; motivo?: string | null; adultos: number; ninos: number; menores: number; boletas?: { tipo: string; precio: number }[] }) {
   if (c.canal === "cortesia") return `Cortesía sin costo · ${grupoTexto(c)}`;
   const p = precios();
-  // Suma los precios reales de cada boleta (así se ve bien la cortesía del 50%)
+  // Suma los precios reales de cada boleta (incluye cortesía 50% y descuento por grupo)
   const suma = (tipo: string, n: number, def: number) => {
     const bs = c.boletas?.filter((b) => b.tipo === tipo);
     return bs && bs.length ? bs.reduce((a, b) => a + b.precio, 0) : n * def;
   };
-  const mitad = (tipo: string, def: number) => c.boletas?.some((b) => b.tipo === tipo && b.precio > 0 && b.precio < def);
   const partes: string[] = [];
-  if (c.adultos) partes.push(`${c.adultos} adulto${c.adultos > 1 ? "s" : ""} ${pesos(suma("adulto", c.adultos, p.adulto))}${mitad("adulto", p.adulto) ? " (1 con cortesía 50%)" : ""}`);
-  if (c.ninos) partes.push(`${c.ninos} niño${c.ninos > 1 ? "s" : ""} ${pesos(suma("nino", c.ninos, p.nino))}${mitad("nino", p.nino) ? " (1 con cortesía 50%)" : ""}`);
+  if (c.adultos) partes.push(`${c.adultos} adulto${c.adultos > 1 ? "s" : ""} ${pesos(suma("adulto", c.adultos, p.adulto))}`);
+  if (c.ninos) partes.push(`${c.ninos} niño${c.ninos > 1 ? "s" : ""} ${pesos(suma("nino", c.ninos, p.nino))}`);
   if (c.menores) partes.push(`${c.menores} menor${c.menores > 1 ? "es" : ""} de 6 gratis`);
-  return partes.join(" · ");
+  const extra = (c.motivo ?? "").split(" · ").filter((m) => /Descuento grupo|Cortesía 50%/.test(m));
+  return [...partes, ...extra].join(" · ");
 }
 
 
@@ -92,6 +92,48 @@ export async function notificarCompra(compraId: number, origen: string): Promise
     }
   } catch (e) {
     res.correo = res.correo === "no configurado" ? res.correo : `error: ${String((e as Error).message ?? e)}`;
+  }
+  return res;
+}
+
+/**
+ * Envía una CORTESÍA (bono con código) por WhatsApp y/o correo.
+ * WhatsApp usa la misma plantilla aprobada de las entradas: el detalle dice "CORTESÍA" y el total $0.
+ */
+export async function notificarCortesia(b: { codigo: string; entidad: string; porcentaje: number; personas: number },
+  qr: string, origen: string, para: { nombre: string; celular?: string | null; email?: string | null }): Promise<ResultadoEnvio> {
+  const res: ResultadoEnvio = { correo: "no configurado", whatsapp: "no configurado" };
+  const enlace = `${origen}/cortesia/${qr}`;
+  const imagenUrl = `${origen}/api/qr-cortesia/${qr}.png`;
+  const que = b.porcentaje === 100 ? `entrada gratis para ${b.personas} persona${b.personas > 1 ? "s" : ""}` : "una entrada a mitad de precio";
+  const detalle = `CORTESÍA ${b.porcentaje}% · ${que} · ${b.entidad}`;
+
+  if (whatsappConfig().activo) {
+    if (!para.celular || !/^3\d{9}$/.test(para.celular)) res.whatsapp = "sin celular";
+    else {
+      const r = await enviarPlantillaWhatsApp({
+        celular: para.celular, imagenUrl, nombre: para.nombre.split(" ")[0] || "invitado",
+        fecha: "cualquier día del 4 dic al 3 ene", grupo: detalle, enlace,
+        detalle, total: "$0", metodo: "Cortesía", recibo: `cortesía ${b.codigo}`,
+      });
+      res.whatsapp = r.ok ? "enviado" : `error: ${r.error}`;
+    }
+  }
+  if (correoConfig().activo) {
+    if (!para.email || !emailValido(para.email)) res.correo = "sin correo";
+    else {
+      try {
+        const png = await QRCode.toBuffer(qr, { width: 480, margin: 2, errorCorrectionLevel: "M" });
+        const html = plantillaCorreo("🎁 Tu cortesía", `
+          <p>Hola ${esc(para.nombre)}, tienes una <b>CORTESÍA ${b.porcentaje}%</b> para El Gran Pesebre de Tenjo 2026: ${esc(que)} (${esc(b.entidad)}).</p>
+          <p style="text-align:center"><img src="${imagenUrl}" width="240" height="240" alt="QR de la cortesía" style="background:#fff;padding:8px;border-radius:8px" /></p>
+          <p style="text-align:center;font-size:22px;letter-spacing:3px"><b>N.° ${esc(b.codigo)}</b></p>
+          <p>Válida una sola vez, cualquier día del evento (4 dic 2026 – 3 ene 2027). Muestra el QR ${b.porcentaje === 50 ? "en la taquilla" : "en la entrada"} o dicta el número.</p>
+          <p><a href="${enlace}" style="color:#ffd97a">Ver mi cortesía</a></p>`);
+        const r = await enviarCorreo({ para: [para.email], asunto: `🎁 Tu cortesía · El Gran Pesebre de Tenjo 2026`, html, adjuntos: [{ filename: `cortesia-${b.codigo}.png`, content: png.toString("base64") }] });
+        res.correo = r.ok ? "enviado" : `error: ${r.error}`;
+      } catch (e) { res.correo = `error: ${(e as Error).message}`; }
+    }
   }
   return res;
 }

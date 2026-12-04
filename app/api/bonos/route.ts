@@ -1,6 +1,7 @@
 import { db, json, sesionActual, explicar } from "@/lib/db";
 import { guardarCompra, limpiar, validar } from "@/lib/ventas";
-import { notificarCompra, origenPublico } from "@/lib/notificar";
+import { notificarCompra, notificarCortesia, origenPublico } from "@/lib/notificar";
+import { emailValido } from "@/lib/correo";
 import { fechasVenta, hoyBogota } from "@/lib/config";
 import { tokenCortesia, verificarToken } from "@/lib/firma";
 
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 type Bono = {
   id: number; codigo: string | null; lote: string | null; cedula: string | null; nombre: string | null; celular: string | null; entidad: string; porcentaje: 50 | 100;
-  personas: number; estado: string; compra_id: number | null; redimida_at: string | null; redimida_por: string | null;
+  personas: number; estado: string; compra_id: number | null; email?: string | null; redimida_at: string | null; redimida_por: string | null;
   redimida_en: string | null; cargado_por: string | null; notas: string | null; prueba: boolean; created_at: string;
 };
 
@@ -173,6 +174,29 @@ export async function POST(req: Request) {
       return json({ ok: true, lote, creados: creados.length });
     }
 
+    // ---------- Enviar una cortesía (por WhatsApp y/o correo) ----------
+    if (b.accion === "enviar") {
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      const nombre = texto(b.nombre);
+      const celular = soloDigitos(b.celular, 13).replace(/^57(?=3\d{9}$)/, "");
+      const email = texto(b.email, 120).toLowerCase();
+      if (nombre.length < 2) return json({ error: "Escribe el nombre de la persona" }, 400);
+      if (!/^3\d{9}$/.test(celular) && !emailValido(email)) return json({ error: "Escribe un celular (10 dígitos) o un correo válido" }, 400);
+      if (celular && !/^3\d{9}$/.test(celular)) return json({ error: "Celular inválido (10 dígitos, empieza por 3)" }, 400);
+      if (email && !emailValido(email)) return json({ error: "Correo inválido" }, 400);
+      const q = db().from("cortesia_bonos").select("*");
+      const { data: bono } = await (s.rol === "admin" ? q : q.eq("prueba", s.prueba)).eq("id", Number(b.id)).maybeSingle();
+      if (!bono?.codigo) return json({ error: "La cortesía no existe" }, 404);
+      if (bono.estado !== "pendiente") return json({ error: `Esta cortesía ya está ${bono.estado}` }, 400);
+      const env = await notificarCortesia(bono, await tokenCortesia(bono.codigo), origenPublico(req), { nombre, celular, email });
+      const ok = env.whatsapp === "enviado" || env.correo === "enviado";
+      await db().from("cortesia_bonos").update({
+        enviada_a: [nombre, celular, email].filter(Boolean).join(" · "), enviada_at: ok ? new Date().toISOString() : null,
+        celular: celular || bono.celular, email: email || bono.email,
+      }).eq("id", bono.id);
+      return json({ ok, envio: env }, ok ? 200 : 502);
+    }
+
     // ---------- Anular (admin) ----------
     if (b.accion === "anular") {
       if (s.rol !== "admin") return json({ error: "Requiere administrador" }, 403);
@@ -217,7 +241,7 @@ export async function POST(req: Request) {
         return json({ error: "Escribe el nombre y la cédula de quien usa la cortesía" }, 400);
       }
       const d = limpiar({
-        cedula: cedulaR, nombre: nombreR, celular: b.celular || bono0.celular || "", fecha_visita: fecha,
+        cedula: cedulaR, nombre: nombreR, celular: b.celular || bono0.celular || "", email: b.email || bono0.email || "", fecha_visita: fecha,
         adultos, ninos, menores, motivo: `Cortesía 100% · ${bono0.entidad}`, acepta_datos: true,
       }, "cortesia", s.nombre);
       d.autorizado_por = bono0.cargado_por ?? s.nombre;
@@ -236,7 +260,7 @@ export async function POST(req: Request) {
         const { data } = await db().rpc("validar_grupo", { p_codigo: r.compra.codigo, p_puerta: s.nombre, p_prueba: s.prueba });
         ingreso = data;
       }
-      const envio = d.celular ? await notificarCompra(r.compra.id, origenPublico(req)) : { whatsapp: "sin celular" };
+      const envio = d.celular || d.email ? await notificarCompra(r.compra.id, origenPublico(req)) : { whatsapp: "sin celular" };
       return json({ ok: true, compra: r.compra, ingreso, envio });
     }
     return json({ error: "Acción inválida" }, 400);

@@ -1,6 +1,6 @@
 import { db, conTokens, CompraDB, explicar } from "./db";
 import { aleatorio } from "./firma";
-import { fechasVenta, precios, TipoBoleta } from "./config";
+import { calcularCompra, fechasVenta, precios, TipoBoleta } from "./config";
 
 export type Canal = "taquilla" | "cortesia" | "online";
 export const METODOS_TAQUILLA = ["efectivo", "datafono", "nequi", "bancolombia", "daviplata", "transferencia", "qr"];
@@ -65,7 +65,7 @@ export function validar(d: DatosCompra): { error: string; confirmar?: string } |
   if (!(d.canal === "cortesia" && d.celular === "") && !/^3\d{9}$/.test(d.celular)) return { error: "Celular inválido (10 dígitos, empieza por 3)" };
   if (!fechasVenta().includes(d.fecha_visita)) return { error: "Fecha de visita no disponible" };
   const personas = d.adultos + d.ninos + d.menores;
-  const max = d.canal === "online" ? 10 : 30;
+  const max = d.canal === "online" ? 60 : 300;   // grupos grandes (colegios, empresas) con descuento automático
   if (personas === 0) return { error: "Agrega al menos una persona" };
   if (personas > max) return { error: `Máximo ${max} boletas por compra` };
   if (!d.acepta_datos) return { error: "Falta la autorización de tratamiento de datos personales" };
@@ -96,19 +96,13 @@ export async function guardarCompra(d: DatosCompra): Promise<{ compra?: Awaited<
   const p = precios();
   const cortesia = d.canal === "cortesia";
   const precio = (t: TipoBoleta) => (cortesia ? 0 : p[t]);
-  const lista: { codigo: string; tipo: TipoBoleta; precio: number }[] = [];
-  const agregar = (tipo: TipoBoleta, n: number) => {
-    for (let i = 0; i < n; i++) lista.push({ codigo: aleatorio(10), tipo, precio: precio(tipo) });
-  };
-  agregar("adulto", d.adultos);
-  agregar("nino", d.ninos);
-  agregar("menor", d.menores);
-  if (d.descuento50 && !cortesia) {
-    const b = lista.find((x) => x.tipo === "adulto") ?? lista.find((x) => x.tipo === "nino");
-    if (!b) return { error: "La cortesía del 50% necesita al menos un adulto o un niño en la compra" };
-    b.precio = Math.round(b.precio / 2);
-  }
-  const total = lista.reduce((a, x) => a + x.precio, 0);
+  // Precios finales: cortesía del 50% (una entrada a mitad) + descuento automático por grupo grande
+  if (d.descuento50 && !cortesia && d.adultos + d.ninos < 1) return { error: "La cortesía del 50% necesita al menos un adulto o un niño en la compra" };
+  const pre = calcularCompra({ adultos: d.adultos, ninos: d.ninos, menores: d.menores, mitad: d.descuento50 && !cortesia },
+    cortesia ? { adulto: 0, nino: 0 } : { adulto: precio("adulto"), nino: precio("nino") });
+  const lista: { codigo: string; tipo: TipoBoleta; precio: number }[] = pre.lista.map((b) => ({ codigo: aleatorio(10), tipo: b.tipo, precio: b.precio }));
+  const total = pre.total;
+  if (pre.pct && !cortesia) d.motivo = [d.motivo, `Descuento grupo ${pre.pct}%`].filter(Boolean).join(" · ");
 
   const fila = {
     token: aleatorio(16), codigo: aleatorio(10), cedula: d.cedula, nombre: d.nombre, celular: d.celular, email: d.email,

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { fechaLarga, pesos } from "@/lib/config";
+import { calcularCompra, fechaLarga, pesos } from "@/lib/config";
 
 type Precios = { adulto: number; nino: number; menor: number };
 
@@ -11,7 +11,7 @@ function Fila({ t, s, v, set }: { t: string; s: string; v: number; set: (n: numb
       <div className="ctrl">
         <button type="button" onClick={() => set(Math.max(0, v - 1))}>−</button>
         <input inputMode="numeric" value={v} readOnly />
-        <button type="button" onClick={() => set(Math.min(10, v + 1))}>+</button>
+        <button type="button" onClick={() => set(Math.min(60, v + 1))}>+</button>
       </div>
     </div>
   );
@@ -25,7 +25,8 @@ export default function Comprar({ activo, precios, fechas }: { activo: boolean; 
   const [acepta, setAcepta] = useState(false);
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const total = adultos * precios.adulto + ninos * precios.nino;
+  const calc = calcularCompra({ adultos, ninos, menores }, precios);
+  const total = calc.total;
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   const pagar = async (e: React.FormEvent) => {
@@ -78,6 +79,7 @@ export default function Comprar({ activo, precios, fechas }: { activo: boolean; 
             <span>Autorizo el tratamiento de mis datos personales según la <a href="/privacidad" target="_blank">política de privacidad</a>.</span>
           </label>
 
+          {calc.pct > 0 && <div className="aviso" style={{ marginTop: 8 }}>🎉 Descuento por grupo ({adultos + ninos} entradas): <b>{calc.pct}%</b> · −{pesos(calc.descuento)}</div>}
           <div className="total"><span>Total a pagar</span><b>{pesos(total)}</b></div>
           {error && <div className="error">{error}</div>}
           <button className="btn grande" style={{ marginTop: 12 }} disabled={enviando || !acepta || total === 0}>

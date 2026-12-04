@@ -8,7 +8,7 @@ import {
   Contador, CasillaDatos, CamposFactura, FACTURA_VACIA, Factura, fechaCorta,
   EstadoCaja, ReporteCaja, NOMBRE_METODO, hora, comprimirFoto,
 } from "@/components/Campos";
-import { fechaLarga, pesos } from "@/lib/config";
+import { calcularCompra, fechaLarga, pesos } from "@/lib/config";
 
 type Precios = { adulto: number; nino: number; menor: number };
 const METODOS: [string, string][] = [
@@ -189,8 +189,9 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
     try { localStorage.setItem("autoImprimir", v ? "1" : "0"); } catch {}
   };
 
-  const descuento50 = bono50 ? Math.round((adultos > 0 ? precios.adulto : ninos > 0 ? precios.nino : 0) / 2) : 0;
-  const total = adultos * precios.adulto + ninos * precios.nino - descuento50;
+  const calc = calcularCompra({ adultos, ninos, menores, mitad: !!bono50 }, precios);
+  const descuento50 = calc.mitad;
+  const total = calc.total;
   const rec = Number(recibido.replace(/\D/g, "")) || 0;
   const cambio = rec - total;
   const aVerificar = A_VERIFICAR.includes(metodo);
@@ -356,6 +357,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
             )}
 
             {bono50 && <div className="aviso" style={{ marginTop: 8 }}>🎁 Cortesía 50% ({bono50.entidad}): una entrada a mitad de precio · −{pesos(descuento50)}</div>}
+            {calc.pct > 0 && <div className="aviso" style={{ marginTop: 8 }}>🎉 Descuento por grupo de {adultos + ninos} entradas: <b>{calc.pct}%</b> · −{pesos(calc.descuento)} <span className="suave">(antes {pesos(calc.bruto - calc.mitad)})</span></div>}
             <div className="total"><span>Total a pagar</span><b>{pesos(total)}</b></div>
 
             {metodo === "efectivo" && total > 0 && (

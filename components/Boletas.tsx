@@ -67,8 +67,8 @@ export function estadoGrupo(c: Compra): "valida" | "usada" | "anulada" | "pendie
 function Composicion({ c, termica }: { c: Compra; termica?: boolean }) {
   const cortesia = c.canal === "cortesia";
   const filas: [string, number, number][] = [
-    ["Adultos", c.adultos, cortesia ? 0 : (c.boletas.find((b) => b.tipo === "adulto")?.precio ?? 0)],
-    ["Niños 6-14", c.ninos, cortesia ? 0 : (c.boletas.find((b) => b.tipo === "nino")?.precio ?? 0)],
+    ["Adultos", c.adultos, cortesia || !c.adultos ? 0 : c.boletas.filter((b) => b.tipo === "adulto").reduce((x, b) => x + b.precio, 0) / c.adultos],
+    ["Niños 6-14", c.ninos, cortesia || !c.ninos ? 0 : c.boletas.filter((b) => b.tipo === "nino").reduce((x, b) => x + b.precio, 0) / c.ninos],
     ["Menores de 6", c.menores, 0],
   ];
   return (
@@ -78,6 +78,9 @@ function Composicion({ c, termica }: { c: Compra; termica?: boolean }) {
           <span>{n} × {t}</span><span>{cortesia ? "Cortesía" : p ? pesos(n * p) : "Gratis"}</span>
         </div>
       ))}
+      {!cortesia && c.motivo && /Descuento grupo|Cortesía 50%/.test(c.motivo) && (
+        <div className={termica ? "t-dato" : "grupo-fila"}><span style={{ fontSize: termica ? undefined : ".85rem" }}>{c.motivo}</span></div>
+      )}
       <div className={termica ? "t-dato" : "grupo-fila total"}>
         <b>{personas(c)} persona{personas(c) > 1 ? "s" : ""}</b><b>{cortesia ? "Cortesía" : pesos(c.total)}</b>
       </div>

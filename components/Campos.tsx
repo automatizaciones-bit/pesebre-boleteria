@@ -6,7 +6,7 @@ export function fechaCorta(iso: string) {
   return new Intl.DateTimeFormat("es-CO", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(d);
 }
 
-export function Contador({ titulo, sub, valor, set, max = 30 }: { titulo: string; sub: string; valor: number; set: (n: number) => void; max?: number }) {
+export function Contador({ titulo, sub, valor, set, max = 300 }: { titulo: string; sub: string; valor: number; set: (n: number) => void; max?: number }) {
   return (
     <div className="contador">
       <div className="tipo"><b>{titulo}</b><span>{sub}</span></div>
