@@ -19,9 +19,13 @@ export function whatsappConfig() {
 /** Plantillas "_v2" llevan el recibo en tabla: 7 variables. Las demás, las 4 originales. */
 export const plantillaConRecibo = () => /_v2$/i.test(whatsappConfig().plantilla);
 
+/** Plantilla propia para CORTESÍAS (WHATSAPP_TEMPLATE_CORTESIA). Si no está, se usa la de entradas. */
+export const plantillaCortesia = () => process.env.WHATSAPP_TEMPLATE_CORTESIA?.trim() || "";
+
 export async function enviarPlantillaWhatsApp(o: {
   celular: string; imagenUrl: string; nombre: string; fecha: string; grupo: string; enlace: string;
   detalle?: string; total?: string; metodo?: string; recibo?: string;
+  plantilla?: string; parametros?: string[];          // otra plantilla con sus propias variables
 }): Promise<{ ok: boolean; error?: string }> {
   const w = whatsappConfig();
   if (!w.activo) return { ok: false, error: "whatsapp no configurado" };
@@ -34,11 +38,11 @@ export async function enviarPlantillaWhatsApp(o: {
         to: `57${o.celular}`,
         type: "template",
         template: {
-          name: w.plantilla,
+          name: o.plantilla || w.plantilla,
           language: { code: w.idioma },
           components: [
             { type: "header", parameters: [{ type: "image", image: { link: o.imagenUrl } }] },
-            { type: "body", parameters: (plantillaConRecibo()
+            { type: "body", parameters: (o.parametros ? o.parametros : plantillaConRecibo()
                 ? [o.nombre, o.fecha, o.detalle ?? o.grupo, o.total ?? "", o.metodo ?? "", o.recibo ?? "", o.enlace]
                 : [o.nombre, o.fecha, o.grupo, o.enlace]
               ).map((text) => ({ type: "text", text: limpiarVariable(text) })) },

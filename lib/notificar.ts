@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
 import { db, conTokens, CompraDB } from "./db";
 import { enviarCorreo, correoConfig, plantillaCorreo, esc, emailValido } from "./correo";
-import { enviarPlantillaWhatsApp, whatsappConfig } from "./whatsapp";
+import { enviarPlantillaWhatsApp, plantillaCortesia, whatsappConfig } from "./whatsapp";
 import { fechaLarga, pesos, precios } from "./config";
 import { NOMBRE_METODO } from "./cierre";
 
@@ -115,6 +115,8 @@ export async function notificarCortesia(b: { codigo: string; entidad: string; po
         celular: para.celular, imagenUrl, nombre: para.nombre.split(" ")[0] || "invitado",
         fecha: "cualquier día del 4 dic al 3 ene", grupo: detalle, enlace,
         detalle, total: "$0", metodo: "Cortesía", recibo: `cortesía ${b.codigo}`,
+        // Plantilla propia de cortesía (título «CORTESÍA»): {{1}} nombre · {{2}} qué incluye · {{3}} entidad · {{4}} número · {{5}} enlace
+        ...(plantillaCortesia() ? { plantilla: plantillaCortesia(), parametros: [para.nombre.split(" ")[0] || "invitado", que, b.entidad, b.codigo, enlace] } : {}),
       });
       res.whatsapp = r.ok ? "enviado" : `error: ${r.error}`;
     }
