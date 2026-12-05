@@ -22,6 +22,7 @@ type Resumen = {
   por_puerta: { puerta: string; ingresos: number }[];
   escaneos: { created_at: string; resultado: string; puerta: string; codigo: string }[];
   acumulado: { compras: number; boletas: number; total: number };
+  descuentos?: { ventas: number; cortesias50: number; desc_cortesia: number; ventas_grupo: number; desc_grupo: number } | null;
 };
 
 const hoy = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
@@ -126,7 +127,9 @@ export default function Panel() {
 
         <div className="kpis">
           <div className="tarjeta kpi"><div className="etiqueta">Vendido este día</div><div className="valor">{pesos(totalDia)}</div>
-            <div className="suave">{(r?.canales ?? []).filter((c) => c.canal !== "cortesia").map((c) => `${CANAL[c.canal] ?? c.canal}: ${pesos(c.total)}`).join(" · ") || "Sin ventas"}</div></div>
+            <div className="suave">{(r?.canales ?? []).filter((c) => c.canal !== "cortesia").map((c) => `${CANAL[c.canal] ?? c.canal}: ${pesos(c.total)}`).join(" · ") || "Sin ventas"}</div>
+            {(r?.descuentos?.cortesias50 ?? 0) > 0 && <div className="suave">🎁 Cortesías 50%: {r!.descuentos!.cortesias50} persona(s) en {r!.descuentos!.ventas} venta(s) · −{pesos(r!.descuentos!.desc_cortesia)}</div>}
+            {(r?.descuentos?.desc_grupo ?? 0) > 0 && <div className="suave">👨‍👩‍👧 Descuento por grupo: {r!.descuentos!.ventas_grupo} venta(s) · −{pesos(r!.descuentos!.desc_grupo)}</div>}</div>
           <div className="tarjeta kpi"><div className="etiqueta">Visitantes con boleta para este día</div><div className="valor">{r?.aforo.total ?? "—"}</div>
             <div className="suave">{r?.aforo.adultos ?? 0} adultos · {r?.aforo.ninos ?? 0} niños · {r?.aforo.menores ?? 0} menores</div></div>
           <div className="tarjeta kpi"><div className="etiqueta">Ya ingresaron</div><div className="valor">{r?.aforo.ingresadas ?? "—"}</div>

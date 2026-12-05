@@ -22,7 +22,7 @@ export type DatosCompra = {
   factura_datos: { tipo_doc: string; numero: string; razon_social: string; email: string } | null;
   sin_adulto_ok: boolean;
   prueba?: boolean;            // capacitación
-  descuento50?: boolean;       // cortesía del 50%: UNA entrada (adulto, o niño si no hay adultos) a mitad de precio
+  descuento50?: boolean | number;  // cortesías del 50%: cada una deja UNA entrada (persona) a mitad de precio
 };
 
 const ent = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
@@ -98,7 +98,7 @@ export async function guardarCompra(d: DatosCompra): Promise<{ compra?: Awaited<
   const precio = (t: TipoBoleta) => (cortesia ? 0 : p[t]);
   // Precios finales: cortesía del 50% (una entrada a mitad) + descuento automático por grupo grande
   if (d.descuento50 && !cortesia && d.adultos + d.ninos < 1) return { error: "La cortesía del 50% necesita al menos un adulto o un niño en la compra" };
-  const pre = calcularCompra({ adultos: d.adultos, ninos: d.ninos, menores: d.menores, mitad: d.descuento50 && !cortesia },
+  const pre = calcularCompra({ adultos: d.adultos, ninos: d.ninos, menores: d.menores, mitad: cortesia ? 0 : Number(d.descuento50 === true ? 1 : d.descuento50 || 0) },
     cortesia ? { adulto: 0, nino: 0 } : { adulto: precio("adulto"), nino: precio("nino") });
   const lista: { codigo: string; tipo: TipoBoleta; precio: number }[] = pre.lista.map((b) => ({ codigo: aleatorio(10), tipo: b.tipo, precio: b.precio }));
   const total = pre.total;
@@ -119,6 +119,9 @@ export async function guardarCompra(d: DatosCompra): Promise<{ compra?: Awaited<
     for (let intento = 0; intento < 2; intento++) {
       const { data: id, error } = await db().rpc("crear_venta", { p: fila, p_boletas: lista });
       if (!error) {
+        if (!cortesia && (pre.nMitad || pre.descuento || pre.descCortesia)) {
+          await db().from("compras").update({ cortesias50: pre.nMitad, desc_cortesia: pre.descCortesia, desc_grupo: pre.descGrupo }).eq("id", id);
+        }
         const { data, error: e2 } = await db().from("compras").select("*, boletas(*)").eq("id", id).single();
         if (e2) return { error: explicar(e2) };
         return { compra: await conTokens(data as CompraDB) };

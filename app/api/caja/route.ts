@@ -1,3 +1,5 @@
+import { descuentos } from "@/lib/descuentos";
+import { pesos } from "@/lib/config";
 import { db, json, sesionActual, explicar } from "@/lib/db";
 import { enviarCorreo, correoConfig, emailValido } from "@/lib/correo";
 import { htmlCierre, textoCierre, CajaCerrada } from "@/lib/cierre";
@@ -21,14 +23,16 @@ export async function GET(req: Request) {
     }
     const { data, error } = await db().rpc("estado_caja", { p_taquilla: s.nombre });
     if (error) return json({ error: explicar(error) }, 500);
-    return json({ ...data, taquilla: s.nombre });
+    const desc = data?.abierta && data?.abierta_at
+      ? await descuentos({ desde: new Date(data.abierta_at).toISOString(), taquilla: s.nombre, prueba: s.prueba }).catch(() => null) : null;
+    return json({ ...data, taquilla: s.nombre, descuentos: desc });
   } catch (e) { return json({ error: explicar(e) }, 500); }
 }
 
-function linkWhatsAppAdmin(k: CajaCerrada) {
+function linkWhatsAppAdmin(k: CajaCerrada, texto?: string) {
   const num = (process.env.ADMIN_WHATSAPP ?? "").replace(/\D/g, "").replace(/^57(?=3\d{9}$)/, "");
   if (!/^3\d{9}$/.test(num)) return null;
-  return `https://wa.me/57${num}?text=${encodeURIComponent(textoCierre(k))}`;
+  return `https://wa.me/57${num}?text=${encodeURIComponent(texto ?? textoCierre(k))}`;
 }
 
 export async function POST(req: Request) {
@@ -55,6 +59,12 @@ export async function POST(req: Request) {
       if (error) return json({ error: explicar(error) }, 500);
       if (!data.ok) return json(data, 400);
       const k = data.caja as CajaCerrada;
+      // Descuentos del turno (cortesías 50% y grupos) para el informe
+      const desc = await descuentos({ desde: new Date(k.abierta_at).toISOString(), hasta: new Date(new Date(k.cerrada_at ?? Date.now()).getTime() + 1000).toISOString(), taquilla: s.nombre, prueba: s.prueba }).catch(() => null);
+      const extra = desc && (desc.cortesias50 || desc.desc_grupo)
+        ? `\n\n*Descuentos del turno*\n🎁 Cortesías 50%: ${desc.cortesias50} persona(s) en ${desc.ventas} venta(s) · −${pesos(desc.desc_cortesia)}\n👨‍👩‍👧 Descuento por grupo: ${desc.ventas_grupo} venta(s) · −${pesos(desc.desc_grupo)}`
+        : "";
+      const textoInforme = textoCierre(k) + extra;
       // Informe por correo al cajero y al administrador
       const cfg = correoConfig();
       let correo = "no configurado";
@@ -71,7 +81,7 @@ export async function POST(req: Request) {
       let whatsapp = "no configurado (falta ADMIN_WHATSAPP)";
       const admin = numeroAdmin();
       if (admin) {
-        const t = await enviarLibreWhatsApp(admin, { tipo: "texto", texto: textoCierre(k) });
+        const t = await enviarLibreWhatsApp(admin, { tipo: "texto", texto: textoInforme });
         if (t.ok) {
           const d = await enviarLibreWhatsApp(admin, { tipo: "documento", link: pdf, nombre: `cierre-caja-${k.id}-${(k.cajero ?? k.taquilla).replace(/[^\w-]+/g, "_")}.pdf`, leyenda: `Cierre de caja N.° ${k.id} · ${k.cajero ?? k.taquilla}` });
           whatsapp = d.ok ? "enviado al administrador (texto y PDF)" : `texto enviado; PDF: ${d.error}`;
@@ -79,7 +89,7 @@ export async function POST(req: Request) {
           ? "no enviado: el administrador debe escribirle «hola» al WhatsApp del Pesebre (se abre la ventana de 24 h). Usa el botón para enviarlo a mano."
           : `error: ${t.error}`;
       }
-      return json({ ...data, envio: { correo, whatsapp }, pdf, whatsapp_admin: linkWhatsAppAdmin(k), texto: textoCierre(k) });
+      return json({ ...data, envio: { correo, whatsapp }, pdf, whatsapp_admin: linkWhatsAppAdmin(k, textoInforme), texto: textoInforme, descuentos: desc });
     }
     return json({ error: "Acción inválida" }, 400);
   } catch (e) { return json({ error: explicar(e) }, 500); }

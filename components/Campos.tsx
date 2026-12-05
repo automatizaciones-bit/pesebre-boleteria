@@ -64,6 +64,7 @@ export function CamposFactura({ activa, setActiva, f, setF }: { activa: boolean;
 
 export type EstadoCaja = {
   abierta: boolean; base?: number; abierta_at?: string; boletas?: number; anuladas?: number; anuladas_total?: number;
+  descuentos?: { ventas: number; cortesias50: number; desc_cortesia: number; ventas_grupo: number; desc_grupo: number } | null;
   cajero?: string | null; email?: string | null; total?: number; compras?: number;
   por_metodo?: Record<string, { compras: number; total: number; boletas?: number }>;
   por_tipo?: { adultos: number; ninos: number; menores: number };
@@ -80,7 +81,7 @@ export function hora(iso?: string | null) {
 }
 
 /** Reporte de cierre de caja en formato tirilla 80 mm. */
-export function ReporteCaja({ r, taquilla }: { r: { caja: Record<string, any>; resumen?: EstadoCaja | null }; taquilla: string }) {
+export function ReporteCaja({ r, taquilla }: { r: { caja: Record<string, any>; resumen?: EstadoCaja | null; descuentos?: EstadoCaja["descuentos"] }; taquilla: string }) {
   const k = r.caja;
   const res: EstadoCaja = (r.resumen ?? k.resumen ?? { abierta: false }) as EstadoCaja;
   const metodos = Object.entries(res.por_metodo ?? {});
@@ -103,6 +104,8 @@ export function ReporteCaja({ r, taquilla }: { r: { caja: Record<string, any>; r
       <div className="t-dato"><span>Compras / personas:</span><span>{res.compras ?? 0} / {res.boletas ?? 0}</span></div>
       <div className="t-dato"><span>Adult. · Niños · Men.:</span><span>{res.por_tipo?.adultos ?? 0} · {res.por_tipo?.ninos ?? 0} · {res.por_tipo?.menores ?? 0}</span></div>
       <div className="t-dato"><span>Anuladas:</span><span>{res.anuladas ?? 0} · {pesos(res.anuladas_total ?? 0)}</span></div>
+      {r.descuentos && r.descuentos.cortesias50 > 0 && <div className="t-dato"><span>Cortesías 50%:</span><span>{r.descuentos.cortesias50} pers. · -{pesos(r.descuentos.desc_cortesia)}</span></div>}
+      {r.descuentos && r.descuentos.desc_grupo > 0 && <div className="t-dato"><span>Desc. por grupo:</span><span>{r.descuentos.ventas_grupo} vta. · -{pesos(r.descuentos.desc_grupo)}</span></div>}
       <div className="t-dato"><span>Por verificar:</span><span>{res.por_verificar?.compras ?? 0} · {pesos(res.por_verificar?.total ?? 0)}</span></div>
       <div className="t-linea" />
       <div className="t-dato"><span>Base inicial:</span><span>{pesos(k.base)}</span></div>

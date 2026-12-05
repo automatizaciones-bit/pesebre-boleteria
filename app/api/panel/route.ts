@@ -1,5 +1,6 @@
 import { explicar, db, json } from "@/lib/db";
 import { hoyBogota } from "@/lib/config";
+import { descuentos, diaBogota } from "@/lib/descuentos";
 
 export async function GET(req: Request) {
   try {
@@ -8,7 +9,8 @@ export async function GET(req: Request) {
   const prueba = new URL(req.url).searchParams.get("prueba") === "1";
   const { data, error } = await db().rpc("resumen_dia", { p_fecha: f, p_prueba: prueba });
   if (error) return json({ error: explicar(error) }, 500);
-  return json(data);
+  const desc = await descuentos({ ...diaBogota(f), prueba }).catch(() => null);
+  return json({ ...data, descuentos: desc });
   } catch (e) {
     return json({ error: explicar(e) }, 500);
   }

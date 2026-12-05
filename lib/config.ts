@@ -62,20 +62,25 @@ export function descuentoGrupo(pagas: number): number {
  * Precio final de cada entrada de una compra. Lo usan el servidor (lo que se cobra) y las pantallas (lo que se muestra),
  * así siempre coinciden. mitad = cortesía del 50% (una entrada a mitad de precio).
  */
-export function calcularCompra(o: { adultos: number; ninos: number; menores: number; mitad?: boolean }, p: { adulto: number; nino: number }) {
+export function calcularCompra(o: { adultos: number; ninos: number; menores: number; mitad?: boolean | number }, p: { adulto: number; nino: number }) {
   const lista: { tipo: TipoBoleta; precio: number }[] = [];
   for (let i = 0; i < o.adultos; i++) lista.push({ tipo: "adulto", precio: p.adulto });
   for (let i = 0; i < o.ninos; i++) lista.push({ tipo: "nino", precio: p.nino });
   for (let i = 0; i < o.menores; i++) lista.push({ tipo: "menor", precio: 0 });
   const bruto = lista.reduce((a, b) => a + b.precio, 0);
+  // Cortesías del 50%: cada una deja UNA entrada (persona) a mitad de precio; primero adultos, luego niños.
+  const nMitad = Math.min(typeof o.mitad === "number" ? o.mitad : o.mitad ? 1 : 0, o.adultos + o.ninos);
   let mitad = 0;
-  if (o.mitad) {
-    const b = lista.find((x) => x.tipo === "adulto") ?? lista.find((x) => x.tipo === "nino");
-    if (b) { mitad = b.precio - Math.round(b.precio / 2); b.precio = Math.round(b.precio / 2); }
+  for (let i = 0, hechas = 0; i < lista.length && hechas < nMitad; i++) {
+    const b = lista[i];
+    if (b.tipo === "menor") continue;
+    mitad += b.precio - Math.round(b.precio / 2); b.precio = Math.round(b.precio / 2); hechas++;
   }
   const pct = descuentoGrupo(o.adultos + o.ninos);
   const antes = lista.reduce((a, b) => a + b.precio, 0);
   if (pct) for (const b of lista) b.precio = Math.round((b.precio * (100 - pct)) / 100);
   const total = lista.reduce((a, b) => a + b.precio, 0);
-  return { lista, bruto, mitad, pct, descuento: antes - total, total };
+  // Cuánto se descontó por cortesías y cuánto por grupo (para el informe del día)
+  const descCortesia = nMitad ? Math.max(0, Math.round((bruto * (100 - pct)) / 100) - total) : 0;
+  return { lista, bruto, mitad, nMitad, pct, descuento: antes - total, descCortesia, descGrupo: bruto - total - descCortesia, total };
 }

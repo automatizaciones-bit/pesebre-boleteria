@@ -16,7 +16,7 @@ const METODOS: [string, string][] = [
   ["bancolombia", "🟡 Bancolombia"], ["daviplata", "🔴 Daviplata"], ["transferencia", "🏦 Otro banco"],
 ];
 const A_VERIFICAR = ["nequi", "bancolombia", "daviplata", "transferencia"];
-type Cierre = { caja: Record<string, any>; resumen: EstadoCaja; envio?: { correo: string; whatsapp?: string }; whatsapp_admin?: string | null; pdf?: string };
+type Cierre = { caja: Record<string, any>; resumen: EstadoCaja; descuentos?: EstadoCaja["descuentos"]; envio?: { correo: string; whatsapp?: string }; whatsapp_admin?: string | null; pdf?: string };
 type Envio = { correo: string; whatsapp: string };
 
 /* ---------------- Caja: apertura, cierre con arqueo e historial ---------------- */
@@ -88,6 +88,8 @@ function PanelCaja({ caja, recargar, onCierre, imprimirCierre, puesto }: {
           Efectivo <b style={{ color: "var(--oro-claro)" }}>{pesos(efectivo)}</b>
           {otros.map(([m, v]) => <span key={m}> · {NOMBRE_METODO[m] ?? m} {pesos(v.total)} ({v.compras})</span>)}
           {" "}· {caja.boletas ?? 0} personas
+          {(caja.descuentos?.cortesias50 ?? 0) > 0 && <span> · 🎁 50%: {caja.descuentos!.cortesias50} (−{pesos(caja.descuentos!.desc_cortesia)})</span>}
+          {(caja.descuentos?.desc_grupo ?? 0) > 0 && <span> · 👨‍👩‍👧 grupos −{pesos(caja.descuentos!.desc_grupo)}</span>}
           {(caja.por_verificar?.compras ?? 0) > 0 && <span style={{ color: "#ffc46b" }}> · {caja.por_verificar!.compras} pago(s) por verificar</span>}
         </div>
         {!cerrando && <button className="btn sec chico" onClick={() => setCerrando(true)}>Cerrar caja</button>}
@@ -159,7 +161,8 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [caja, setCaja] = useState<EstadoCaja | null>(null);
   const [sinPermiso, setSinPermiso] = useState(false);
   const [cedulaConsulta, setCedulaConsulta] = useState("");   // cédula ya escrita: busca cortesías
-  const [bono50, setBono50] = useState<Bono | null>(null);
+  const [bonos50, setBonos50] = useState<(Bono & { codigo?: string | null })[]>([]);   // cortesías 50%: una por persona
+  const agregar50 = (b: Bono & { codigo?: string | null }) => setBonos50((xs) => (xs.some((x) => x.id === b.id) ? xs : [...xs, b]));
   const [codCort, setCodCort] = useState("");
   const [canje, setCanje] = useState<BonoCodigo | null>(null);
   const [errCort, setErrCort] = useState("");
@@ -189,8 +192,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
     try { localStorage.setItem("autoImprimir", v ? "1" : "0"); } catch {}
   };
 
-  const calc = calcularCompra({ adultos, ninos, menores, mitad: !!bono50 }, precios);
-  const descuento50 = calc.mitad;
+  const calc = calcularCompra({ adultos, ninos, menores, mitad: bonos50.length }, precios);
   const total = calc.total;
   const rec = Number(recibido.replace(/\D/g, "")) || 0;
   const cambio = rec - total;
@@ -198,7 +200,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
 
   // Cliente frecuente: al salir de la cédula, autocompleta nombre, celular y correo
   const buscarCliente = async () => {
-    if (cedula !== cedulaConsulta) { setCedulaConsulta(cedula); if (bono50?.cedula) setBono50(null); }
+    if (cedula !== cedulaConsulta) { setCedulaConsulta(cedula); setBonos50((xs) => xs.filter((x) => !x.cedula)); }
     if (cedula.length < 5 || nombre) return;
     try {
       const r = await fetch(`/api/buscar?q=${cedula}`);
@@ -234,7 +236,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
           cedula, nombre, celular, email, fecha_visita: fecha, adultos, ninos, menores,
           metodo_pago: metodo, referencia_pago: referencia, acepta_datos: acepta,
           requiere_factura: factura, factura_datos: factura ? datosFactura : null,
-          sin_adulto_ok: sinAdultoOk, bono_id: bono50?.id ?? null,
+          sin_adulto_ok: sinAdultoOk, bono_ids: bonos50.map((b) => b.id),
         }),
       });
       const d = await r.json();
@@ -247,7 +249,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
       setImprimir("boletas");
       if (foto) subirFoto(d.compra.id, foto);
       setCedula(""); setNombre(""); setCelular(""); setEmail(""); setAdultos(1); setNinos(0); setMenores(0);
-      setCedulaConsulta(""); setBono50(null);
+      setCedulaConsulta(""); setBonos50([]);
       setRecibido(""); setReferencia(""); setFoto(null); setAcepta(false); setFactura(false); setDatosFactura(FACTURA_VACIA);
       if (fotoRef.current) fotoRef.current.value = "";
       if (autoImprimir) setTimeout(() => window.print(), 250);
@@ -291,7 +293,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
             </div>
             {errCort && <div className="error">{errCort}</div>}
             {canje && <CanjeCortesia bono={canje} modo="taquilla" fecha={fecha} onCerrar={() => { setCanje(null); setCodCort(""); }}
-              onAplicar50={(b) => { setBono50({ ...(b as unknown as Bono) }); setCanje(null); setCodCort(""); }}
+              onAplicar50={(b) => { agregar50(b as unknown as Bono); setCanje(null); setCodCort(""); }}
               onRedimida={(d) => {
                 setCanje(null); setCodCort("");
                 setCompra(d.compra); setEnvio((d.envio ?? null) as Envio | null); setImprimir("boletas");
@@ -314,10 +316,10 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
               </div>
             </div>
             {cedulaConsulta.length >= 5 && (
-              <CortesiaCedula modo="taquilla" cedula={cedulaConsulta} fecha={fecha} bono50={bono50?.id ?? null} onBono50={setBono50}
+              <CortesiaCedula modo="taquilla" cedula={cedulaConsulta} fecha={fecha} bono50={bonos50.find((x) => x.cedula === cedulaConsulta)?.id ?? null} onBono50={(b) => b ? agregar50(b) : setBonos50((xs) => xs.filter((x) => x.cedula !== cedulaConsulta))}
                 onRedimida={(d) => {
                   setCompra(d.compra); setEnvio((d.envio ?? null) as Envio | null); setImprimir("boletas");
-                  setCedula(""); setNombre(""); setCelular(""); setEmail(""); setCedulaConsulta(""); setBono50(null);
+                  setCedula(""); setNombre(""); setCelular(""); setEmail(""); setCedulaConsulta(""); setBonos50([]);
                   if (autoImprimir) setTimeout(() => window.print(), 250);
                 }} />
             )}
@@ -359,8 +361,21 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
               </div>
             )}
 
-            {bono50 && <div className="aviso" style={{ marginTop: 8 }}>🎁 Cortesía 50% ({bono50.entidad}): una entrada a mitad de precio · −{pesos(descuento50)}</div>}
-            {calc.pct > 0 && <div className="aviso" style={{ marginTop: 8 }}>🎉 Descuento por grupo de {adultos + ninos} entradas: <b>{calc.pct}%</b> · −{pesos(calc.descuento)} <span className="suave">(antes {pesos(calc.bruto - calc.mitad)})</span></div>}
+            {bonos50.length > 0 && (
+              <div className="aviso" style={{ marginTop: 8 }}>
+                <b>🎁 {bonos50.length} cortesía{bonos50.length > 1 ? "s" : ""} del 50%</b> · {Math.min(bonos50.length, adultos + ninos)} persona{bonos50.length > 1 ? "s" : ""} a mitad de precio · −{pesos(calc.descCortesia || calc.mitad)}
+                {bonos50.length > adultos + ninos && <div style={{ color: "#ff9b9b" }}>Hay más cortesías que personas que pagan: quita alguna o suma personas.</div>}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                  {bonos50.map((b) => (
+                    <span key={b.id} className="btn sec chico" style={{ cursor: "default" }}>N.° {b.codigo ?? b.id} · {b.entidad}
+                      <button type="button" title="Quitar" style={{ marginLeft: 6, background: "none", border: 0, color: "inherit", cursor: "pointer" }}
+                        onClick={() => setBonos50((xs) => xs.filter((x) => x.id !== b.id))}>✕</button></span>
+                  ))}
+                </div>
+                <div className="suave" style={{ marginTop: 4 }}>¿Trae otra? Digita o escanea su número arriba en «N.° de cortesía» y dale «Aplicar».</div>
+              </div>
+            )}
+            {calc.pct > 0 && <div className="aviso" style={{ marginTop: 8 }}>🎉 Descuento por grupo de {adultos + ninos} entradas: <b>{calc.pct}%</b> · −{pesos(calc.descGrupo)}</div>}
             <div className="total"><span>Total a pagar</span><b>{pesos(total)}</b></div>
 
             {metodo === "efectivo" && total > 0 && (
