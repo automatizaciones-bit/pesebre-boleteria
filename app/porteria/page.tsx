@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fechaLarga } from "@/lib/config";
 import CortesiaCedula from "@/components/CortesiaCedula";
 import CanjeCortesia, { BonoCodigo } from "@/components/CanjeCortesia";
+import RegistrarImpresa from "@/components/RegistrarImpresa";
 
 type Res = {
   resultado: string; tipo?: string; nombre?: string; cedula?: string; fecha_visita?: string;
   usada_at?: string; puerta?: string; grupo_total?: number; grupo_usadas?: number;
-  canal?: string; motivo?: string;
+  canal?: string; motivo?: string; impresa?: boolean;
   grupo?: boolean; ingresaron_ahora?: number; adultos?: number; ninos?: number; menores?: number;
   verificacion?: string; metodo_pago?: string;
   bono?: BonoCodigo; codigo?: string;
@@ -173,6 +174,7 @@ export default function Porteria() {
   const [cedCort, setCedCort] = useState("");
   const [cedBuscar, setCedBuscar] = useState("");
   const [canje, setCanje] = useState<BonoCodigo | null>(null);   // cortesía escaneada / digitada
+  const [impresa, setImpresa] = useState<string | null>(null);    // cortesía física aún no registrada
   const inputRef = useRef<HTMLInputElement>(null);
   const ocupado = useRef(false);
   const ultimo = useRef({ t: "", at: 0 });
@@ -201,6 +203,10 @@ export default function Porteria() {
       setRes(null); setCanje(r.bono); sonar(r.bono.estado === "pendiente");
       return;
     }
+    if (r.resultado === "cortesia_no_existe" && r.impresa && r.codigo) {   // número impreso nuevo: se registra al momento
+      setRes(null); setImpresa(String(r.codigo));
+      return;
+    }
     setRes(r);
     sonar(r.resultado === "ok");
     if (r.resultado === "ok") setIngresos((n) => n + 1);
@@ -212,10 +218,10 @@ export default function Porteria() {
   // Mantener el foco en la caja de texto: el lector USB "escribe" ahí y presiona Enter
   useEffect(() => {
     const i = setInterval(() => {
-      if (!camara && !cortesia && !canje && document.activeElement !== inputRef.current) inputRef.current?.focus();
+      if (!camara && !cortesia && !canje && !impresa && document.activeElement !== inputRef.current) inputRef.current?.focus();
     }, 800);
     return () => clearInterval(i);
-  }, [camara, cortesia, canje]);
+  }, [camara, cortesia, canje, impresa]);
 
   // Cámara del celular / tablet
   useEffect(() => {
@@ -284,6 +290,7 @@ export default function Porteria() {
         </section>
       )}
 
+      {impresa && <RegistrarImpresa codigo={impresa} onCerrar={() => setImpresa(null)} onLista={(b) => { setImpresa(null); setCanje(b); }} />}
       {canje && <CanjeCortesia bono={canje} modo="porteria" onCerrar={() => setCanje(null)} onRedimida={(d) => {
         setCanje(null);
         const r = (d.ingreso ?? { resultado: "error" }) as Res;

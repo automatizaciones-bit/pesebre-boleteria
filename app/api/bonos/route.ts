@@ -4,6 +4,7 @@ import { notificarCompra, notificarCortesia, origenPublico } from "@/lib/notific
 import { emailValido } from "@/lib/correo";
 import { fechasVenta, hoyBogota } from "@/lib/config";
 import { tokenCortesia, verificarToken } from "@/lib/firma";
+import { codigoImpreso } from "@/lib/impresa";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +27,13 @@ const soloDigitos = (v: unknown, max = 12) => String(v ?? "").replace(/\D/g, "")
 const texto = (v: unknown, max = 80) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 const nuevoCodigo = () => String(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000));
 
-/** Lee un código de cortesía: los 8 dígitos digitados o el QR (PC…). */
+/** Lee un código de cortesía: los 8 dígitos del sistema, el QR (PC…) o el número impreso de una cortesía física. */
 async function leerCodigo(v: unknown): Promise<string | null> {
   const t = String(v ?? "").trim();
   if (/^\d{8}$/.test(t.replace(/\D/g, "")) && !/[a-z]/i.test(t)) return t.replace(/\D/g, "");
   const q = await verificarToken(t);
-  return q?.tipo === "cortesia" ? q.codigo : null;
+  if (q?.tipo === "cortesia") return q.codigo;
+  return codigoImpreso(t);
 }
 
 /** Para mostrar/compartir: agrega el QR firmado y el enlace público de cada bono con código. */
@@ -78,9 +80,9 @@ export async function GET(req: Request) {
     }
     if (u.get("codigo")) {
       const codigo = await leerCodigo(u.get("codigo"));
-      if (!codigo) return json({ error: "Código de cortesía inválido (son 8 dígitos)" }, 400);
+      if (!codigo) return json({ error: "Código de cortesía inválido" }, 400);
       const { data } = await db().from("cortesia_bonos").select("*").eq("codigo", codigo).eq("prueba", s.prueba).maybeSingle();
-      if (!data) return json({ error: `No existe una cortesía con el código ${codigo}` }, 404);
+      if (!data) return json({ error: `La cortesía N.° ${codigo} no está registrada todavía`, impresa: codigo }, 404);
       return json({ bono: await conQr(data as Bono) });
     }
     if (u.get("lote")) {
@@ -172,6 +174,24 @@ export async function POST(req: Request) {
         else if (error.code !== "23505") return json({ error: explicar(error) }, 500);
       }
       return json({ ok: true, lote, creados: creados.length });
+    }
+
+    // ---------- Registrar una cortesía física (número impreso) al momento de redimirla ----------
+    if (b.accion === "registrar_impresa") {
+      const codigo = codigoImpreso(b.codigo);
+      if (!codigo) return json({ error: "Número de cortesía inválido" }, 400);
+      const pct = Number(b.porcentaje) === 50 ? 50 : 100;
+      const tipo = b.tipo === "nino" ? "Niño" : "Adulto";
+      const entidad = texto(b.entidad, 60) || `Cortesía impresa ${tipo.toLowerCase()}`;
+      const { data, error } = await db().from("cortesia_bonos").insert({
+        codigo, entidad, porcentaje: pct, personas: 1, cargado_por: s.nombre, prueba: s.prueba, notas: `Impresa · ${tipo}`,
+      }).select("*").single();
+      if (error && error.code !== "23505") return json({ error: explicar(error) }, 500);
+      // Si otra taquilla la registró al mismo tiempo, se usa esa (y si ya fue usada, saldrá bloqueada)
+      const bono = data ?? (await db().from("cortesia_bonos").select("*").eq("codigo", codigo).maybeSingle()).data;
+      if (!bono) return json({ error: "No se pudo registrar" }, 500);
+      if (bono.prueba !== s.prueba) return json({ error: bono.prueba ? "Ese número ya se usó en capacitación" : "Ese número es de una cortesía real" }, 409);
+      return json({ bono: await conQr(bono as Bono) });
     }
 
     // ---------- Enviar una cortesía (por WhatsApp y/o correo) ----------

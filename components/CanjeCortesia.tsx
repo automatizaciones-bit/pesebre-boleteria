@@ -39,7 +39,8 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
   const [cedula, setCedula] = useState(bono.cedula ?? "");
   const [celular, setCelular] = useState("");
   const [email, setEmail] = useState("");
-  const [cant, setCant] = useState({ adultos: bono.personas, ninos: 0, menores: 0 });
+  const esNino = /niño/i.test(bono.notas ?? "");
+  const [cant, setCant] = useState(esNino ? { adultos: 0, ninos: bono.personas, menores: 0 } : { adultos: bono.personas, ninos: 0, menores: 0 });
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const n = cant.adultos + cant.ninos + cant.menores;
@@ -99,12 +100,12 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
             <div><label>Correo (opcional)</label>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} /></div>
           </div>
-          {bono.personas > 1 && (
+          {(
             <div style={{ marginTop: 8 }}>
               <Paso t="Adultos" v={cant.adultos} set={(v) => setCant({ ...cant, adultos: v })} puedeSumar={n < bono.personas} />
               <Paso t="Niños 6–14" v={cant.ninos} set={(v) => setCant({ ...cant, ninos: v })} puedeSumar={n < bono.personas} />
               <Paso t="Menores de 6" v={cant.menores} set={(v) => setCant({ ...cant, menores: v })} puedeSumar={n < bono.personas} />
-              <p className="suave" style={{ margin: "4px 0" }}>{n} de {bono.personas}. Si vienen menos, la cortesía igual queda usada.</p>
+              {bono.personas > 1 && <p className="suave" style={{ margin: "4px 0" }}>{n} de {bono.personas}. Si vienen menos, la cortesía igual queda usada.</p>}
             </div>
           )}
           <button type="button" className="btn" style={{ marginTop: 10, fontSize: "1.1rem" }} disabled={ocupado || !datosOk || n < 1 || n > bono.personas} onClick={redimir}>

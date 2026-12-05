@@ -1,5 +1,6 @@
 import { explicar, db, json, sesionActual } from "@/lib/db";
 import { tokenCortesia, verificarToken } from "@/lib/firma";
+import { codigoImpreso } from "@/lib/impresa";
 
 export async function POST(req: Request) {
   const s = await sesionActual();
@@ -19,6 +20,14 @@ export async function POST(req: Request) {
     if (!bono) return json({ resultado: "cortesia_no_existe", codigo: v.codigo });
     if (bono.prueba !== s.prueba) return json({ resultado: bono.prueba ? "es_prueba" : "es_real" });
     return json({ resultado: "cortesia", bono: { ...bono, qr: await tokenCortesia(v.codigo) } });
+  }
+  // Número impreso de una cortesía física (corto, ej. 5246): se busca entre las cortesías
+  const impreso = !v && leido.trim().length <= 16 ? codigoImpreso(leido) : null;
+  if (impreso) {
+    const { data: bono } = await db().from("cortesia_bonos").select("*").eq("codigo", impreso).maybeSingle();
+    if (!bono) return json({ resultado: "cortesia_no_existe", codigo: impreso, impresa: true });
+    if (bono.prueba !== s.prueba) return json({ resultado: bono.prueba ? "es_prueba" : "es_real" });
+    return json({ resultado: "cortesia", bono: { ...bono, qr: await tokenCortesia(impreso) } });
   }
   if (!v) {
     await Promise.resolve().then(() => db().from("escaneos").insert({ codigo: leido.slice(0, 40), resultado: "firma_invalida", puerta, prueba: s.prueba })).catch(() => {});
