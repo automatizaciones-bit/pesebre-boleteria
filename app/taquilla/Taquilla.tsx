@@ -40,12 +40,19 @@ function PanelCaja({ caja, recargar, onCierre, imprimirCierre, puesto }: {
     try { setCajero(generico ? localStorage.getItem("cajero") ?? "" : puesto); setEmail(localStorage.getItem("cajeroEmail") ?? ""); } catch { setCajero(generico ? "" : puesto); }
   }, [puesto]);
 
+  const [ocupado, setOcupado] = useState(false);
   const enviar = async (cuerpo: object) => {
-    setError("");
-    const r = await fetch("/api/caja", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
-    const d = await r.json();
-    if (!r.ok || d.ok === false) { setError(d.error ?? "Error"); return null; }
-    return d;
+    setError(""); setOcupado(true);
+    try {
+      const r = await fetch("/api/caja", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+      if (r.status === 401) { setError("La sesión se venció: sal y vuelve a entrar."); return null; }
+      const d = await r.json().catch(() => ({ error: `El servidor respondió ${r.status}. Intenta de nuevo.` }));
+      if (!r.ok || d.ok === false) { setError(d.error ?? "Error"); return null; }
+      return d;
+    } catch {
+      setError("Sin conexión. Revisa el internet y vuelve a intentar.");
+      return null;
+    } finally { setOcupado(false); }
   };
   const verHistorial = async () => {
     if (historial) return setHistorial(null);
@@ -99,15 +106,16 @@ function PanelCaja({ caja, recargar, onCierre, imprimirCierre, puesto }: {
         <div style={{ marginTop: 10 }}>
           <div className="fila">
             <div><label>Efectivo contado (base + ventas)</label>
-              <input inputMode="numeric" value={contado ? pesos(num(contado)) : ""} placeholder="$0" onChange={(e) => setContado(e.target.value.replace(/\D/g, ""))} /></div>
+              <input inputMode="numeric" value={contado ? pesos(num(contado)) : ""} placeholder="$0" onChange={(e) => { setContado(e.target.value.replace(/\D/g, "")); setError(""); }} /></div>
             <div><label>Notas (opcional)</label><input value={notas} onChange={(e) => setNotas(e.target.value)} /></div>
           </div>
           <p className="suave" style={{ fontSize: ".85rem" }}>Debe haber {pesos((caja.base ?? 0) + efectivo)} en efectivo. El informe se imprime y se envía al cajero y al administrador.</p>
           <div className="acciones">
-            <button className="btn" disabled={!contado} onClick={async () => {
+            <button type="button" className="btn" disabled={ocupado} onClick={async () => {
+              if (!contado) { setError("Escribe el efectivo contado (si no hay efectivo, escribe 0)."); return; }
               const d = await enviar({ accion: "cerrar", contado: num(contado), notas });
               if (d) { onCierre(d); setCerrando(false); setContado(""); setNotas(""); recargar(); }
-            }}>Cerrar, imprimir y enviar informe</button>
+            }}>{ocupado ? "Cerrando…" : "Cerrar, imprimir y enviar informe"}</button>
             <button className="btn sec" onClick={() => setCerrando(false)}>Cancelar</button>
           </div>
         </div>
