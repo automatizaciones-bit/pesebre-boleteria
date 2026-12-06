@@ -139,3 +139,43 @@ export async function notificarCortesia(b: { codigo: string; entidad: string; po
   }
   return res;
 }
+
+/** Varias cortesías para UNA persona: un solo mensaje (Meta limita los mensajes de marketing por persona). */
+export async function notificarCortesias(bonos: { codigo: string; entidad: string; porcentaje: number; personas: number }[],
+  enlace: string, origen: string, para: { nombre: string; celular?: string | null; email?: string | null }): Promise<ResultadoEnvio> {
+  const res: ResultadoEnvio = { correo: "no configurado", whatsapp: "no configurado" };
+  const n = bonos.length;
+  const personas = bonos.reduce((a, b) => a + (b.porcentaje === 100 ? b.personas : 0), 0);
+  const medias = bonos.filter((b) => b.porcentaje === 50).length;
+  const que = [personas ? `${n > 1 ? `${n} cortesías · ` : ""}entrada gratis para ${personas} persona${personas > 1 ? "s" : ""}` : "",
+    medias ? `${medias} entrada${medias > 1 ? "s" : ""} a mitad de precio` : ""].filter(Boolean).join(" y ");
+  const entidad = Array.from(new Set(bonos.map((b) => b.entidad))).join(", ");
+  const numeros = bonos.map((b) => b.codigo).join(", ");
+  const detalle = `CORTESÍAS · ${que} · ${entidad}`;
+  if (whatsappConfig().activo) {
+    if (!para.celular || !/^3\d{9}$/.test(para.celular)) res.whatsapp = "sin celular";
+    else {
+      const nombre = para.nombre.split(" ")[0] || "invitado";
+      const r = await enviarPlantillaWhatsApp({
+        celular: para.celular, imagenUrl: `${origen}/logo.png`, nombre,
+        fecha: "cualquier día del 4 dic al 3 ene", grupo: detalle, enlace,
+        detalle, total: "$0", metodo: "Cortesía", recibo: `cortesías ${numeros}`,
+        ...(plantillaCortesia() ? { plantilla: plantillaCortesia(), parametros: [nombre, que, entidad, numeros, enlace] } : {}),
+      });
+      res.whatsapp = r.ok ? "enviado" : `error: ${r.error}`;
+    }
+  }
+  if (correoConfig().activo) {
+    if (!para.email || !emailValido(para.email)) res.correo = "sin correo";
+    else {
+      const html = plantillaCorreo("🎁 Tus cortesías", `
+        <p>Hola ${esc(para.nombre)}, tienes <b>${n} cortesía${n > 1 ? "s" : ""}</b> para El Gran Pesebre de Tenjo 2026: ${esc(que)} (${esc(entidad)}).</p>
+        <p style="text-align:center;font-size:18px;letter-spacing:2px"><b>N.° ${esc(numeros)}</b></p>
+        <p>Cada QR es válido una sola vez, cualquier día del evento (4 dic 2026 – 3 ene 2027).</p>
+        <p><a href="${enlace}" style="color:#ffd97a">Ver mis cortesías (todos los QR)</a></p>`);
+      const r = await enviarCorreo({ para: [para.email], asunto: `🎁 Tus cortesías · El Gran Pesebre de Tenjo 2026`, html });
+      res.correo = r.ok ? "enviado" : `error: ${r.error}`;
+    }
+  }
+  return res;
+}

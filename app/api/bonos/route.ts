@@ -1,9 +1,9 @@
 import { db, json, sesionActual, explicar } from "@/lib/db";
 import { guardarCompra, limpiar, validar } from "@/lib/ventas";
-import { notificarCompra, notificarCortesia, origenPublico } from "@/lib/notificar";
+import { notificarCompra, notificarCortesia, notificarCortesias, origenPublico } from "@/lib/notificar";
 import { emailValido } from "@/lib/correo";
 import { fechasVenta, hoyBogota } from "@/lib/config";
-import { tokenCortesia, verificarToken } from "@/lib/firma";
+import { firmaVarias, tokenCortesia, verificarToken } from "@/lib/firma";
 import { codigoImpreso } from "@/lib/impresa";
 
 export const dynamic = "force-dynamic";
@@ -215,6 +215,35 @@ export async function POST(req: Request) {
         celular: celular || bono.celular, email: email || bono.email,
       }).eq("id", bono.id);
       return json({ ok, envio: env }, ok ? 200 : 502);
+    }
+
+    // ---------- Enviar VARIAS cortesías a una misma persona, en UN solo mensaje ----------
+    if (b.accion === "enviar_varias") {
+      if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      const nombre = texto(b.nombre);
+      const celular = soloDigitos(b.celular, 13).replace(/^57(?=3\d{9}$)/, "");
+      const email = texto(b.email, 120).toLowerCase();
+      const ids: number[] = Array.isArray(b.ids) ? Array.from(new Set(b.ids.map(Number).filter(Boolean))).slice(0, 50) as number[] : [];
+      if (!ids.length) return json({ error: "Selecciona las cortesías a enviar" }, 400);
+      if (nombre.length < 2) return json({ error: "Escribe el nombre de la persona" }, 400);
+      if (celular && !/^3\d{9}$/.test(celular)) return json({ error: "Celular inválido (10 dígitos, empieza por 3)" }, 400);
+      if (email && !emailValido(email)) return json({ error: "Correo inválido" }, 400);
+      if (!celular && !email) return json({ error: "Escribe un celular (10 dígitos) o un correo válido" }, 400);
+      const q = db().from("cortesia_bonos").select("*").in("id", ids).order("id");
+      const { data: bonos } = await (s.rol === "admin" ? q : q.eq("prueba", s.prueba));
+      const lista = (bonos ?? []) as Bono[];
+      if (lista.length !== ids.length || lista.some((x) => !x.codigo)) return json({ error: "Alguna cortesía no existe" }, 404);
+      const usadas = lista.filter((x) => x.estado !== "pendiente");
+      if (usadas.length) return json({ error: `Ya no están disponibles: ${usadas.map((x) => `${x.codigo} (${x.estado})`).join(", ")}` }, 400);
+      const codigos = lista.map((x) => x.codigo as string);
+      const enlace = `${origenPublico(req)}/cortesia/varias?c=${codigos.join(".")}&s=${await firmaVarias(codigos)}`;
+      const env = await notificarCortesias(lista as { codigo: string; entidad: string; porcentaje: number; personas: number }[], enlace, origenPublico(req), { nombre, celular, email });
+      const ok = env.whatsapp === "enviado" || env.correo === "enviado";
+      await db().from("cortesia_bonos").update({
+        enviada_a: [nombre, celular, email].filter(Boolean).join(" · "), enviada_at: ok ? new Date().toISOString() : null,
+        ...(celular ? { celular } : {}), ...(email ? { email } : {}),
+      }).in("id", ids);
+      return json({ ok, envio: env, enlace }, ok ? 200 : 502);
     }
 
     // ---------- Anular (admin) ----------

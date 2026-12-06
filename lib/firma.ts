@@ -120,3 +120,13 @@ export async function leerSesion(valor: string | undefined): Promise<Sesion | nu
   if (rol !== "admin" && rol !== "personal" && rol !== "portero") return null;
   try { return { nombre: decodeURIComponent(n), rol, prueba: p === "1" }; } catch { return null; }
 }
+
+/** Enlace firmado para ver VARIAS cortesías en una sola página (envío a una misma persona). */
+export async function firmaVarias(codigos: string[]): Promise<string> {
+  return firmar("M" + codigos.join("."), 12);
+}
+export async function verificarVarias(c: string, s: string): Promise<string[] | null> {
+  const codigos = String(c ?? "").split(".").filter(Boolean);
+  if (!codigos.length || codigos.length > 50 || !codigos.every((x) => /^[A-Z0-9-]{1,16}$/.test(x))) return null;
+  return igual(String(s ?? "").toUpperCase(), await firmaVarias(codigos)) ? codigos : null;
+}
