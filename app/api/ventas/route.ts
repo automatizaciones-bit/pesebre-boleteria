@@ -45,6 +45,16 @@ export async function POST(req: Request) {
     d.motivo = `Cortesía 50% ×${bonoIds.length} · ${Array.from(new Set(entidades)).join(", ")}`;
   }
 
+  // Cortesías del 50% FÍSICAS sin código en el sistema: se cuentan por persona y se anota su número / quién autorizó
+  const manual = Math.max(0, Math.min(60, Math.floor(Number(cuerpo.mitad_manual) || 0)));
+  if (manual) {
+    const ref = String(cuerpo.mitad_ref ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+    if (ref.length < 2) { await soltar(); return json({ error: "Escribe el número de las cortesías físicas del 50% (o quién las autorizó)." }, 400); }
+    if (bonoIds.length + manual > d.adultos + d.ninos) { await soltar(); return json({ error: `Hay ${bonoIds.length + manual} personas con 50% pero solo ${d.adultos + d.ninos} que pagan.` }, 400); }
+    d.descuento50 = bonoIds.length + manual;
+    d.motivo = [d.motivo, `Cortesía 50% ×${manual} (física N.° ${ref})`].filter(Boolean).join(" · ");
+  }
+
   const r = await guardarCompra(d);
   if (r.error || !r.compra) {
     await soltar();

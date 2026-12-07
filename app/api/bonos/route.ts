@@ -27,6 +27,8 @@ const soloDigitos = (v: unknown, max = 12) => String(v ?? "").replace(/\D/g, "")
 const texto = (v: unknown, max = 80) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 const nuevoCodigo = () => String(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000));
 
+const NO_50 = "Las cortesías del 50% no se crean aquí: se COBRAN. Ve a Taquilla → Nueva venta → «🎟️ Personas con cortesía 50%» (o digita el número de la cortesía física). Así la venta y el dinero quedan registrados.";
+
 /** Lee un código de cortesía: los 8 dígitos del sistema, el QR (PC…) o el número impreso de una cortesía física. */
 async function leerCodigo(v: unknown): Promise<string | null> {
   const t = String(v ?? "").trim();
@@ -108,6 +110,7 @@ export async function POST(req: Request) {
     // ---------- Cargar (admin) ----------
     if (b.accion === "cargar") {
       if (s.rol === "portero") return json({ error: "Sin acceso" }, 403);
+      if (s.rol !== "admin" && Array.isArray(b.filas) && b.filas.some((f: { porcentaje?: unknown }) => Number(f?.porcentaje) === 50)) return json({ error: NO_50 }, 403);
       const pruebaCarga = s.rol === "admin" ? b.prueba === true : s.prueba;   // un vendedor carga en su ambiente
       const filas: Record<string, unknown>[] = Array.isArray(b.filas) ? b.filas.slice(0, 2000) : [];
       if (!filas.length) return json({ error: "No hay filas para cargar" }, 400);
@@ -158,6 +161,7 @@ export async function POST(req: Request) {
       if (cantidad < 1 || cantidad > 500) return json({ error: "Cantidad entre 1 y 500 por lote" }, 400);
       if (entidad.length < 2) return json({ error: "Escribe la entidad / para quién son" }, 400);
       if (pct !== 50 && pct !== 100) return json({ error: "El porcentaje debe ser 100 o 50" }, 400);
+      if (pct === 50 && s.rol !== "admin") return json({ error: NO_50 }, 403);
       const prueba = s.rol === "admin" ? b.prueba === true : s.prueba;
       const lote = `${new Date().toLocaleString("sv-SE", { timeZone: "America/Bogota" }).slice(0, 16).replace(/\D/g, "")}-${crypto.getRandomValues(new Uint16Array(1))[0].toString(36)}`;
       const creados: string[] = [];

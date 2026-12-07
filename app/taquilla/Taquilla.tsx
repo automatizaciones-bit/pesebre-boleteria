@@ -171,6 +171,8 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [sinPermiso, setSinPermiso] = useState(false);
   const [cedulaConsulta, setCedulaConsulta] = useState("");   // cédula ya escrita: busca cortesías
   const [bonos50, setBonos50] = useState<(Bono & { codigo?: string | null })[]>([]);   // cortesías 50%: una por persona
+  const [mitadManual, setMitadManual] = useState(0);   // cortesías 50% físicas (sin código en el sistema)
+  const [mitadRef, setMitadRef] = useState("");
   const agregar50 = (b: Bono & { codigo?: string | null }) => setBonos50((xs) => (xs.some((x) => x.id === b.id) ? xs : [...xs, b]));
   const [codCort, setCodCort] = useState("");
   const [canje, setCanje] = useState<BonoCodigo | null>(null);
@@ -204,7 +206,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
     try { localStorage.setItem("autoImprimir", v ? "1" : "0"); } catch {}
   };
 
-  const calc = calcularCompra({ adultos, ninos, menores, mitad: bonos50.length }, precios);
+  const calc = calcularCompra({ adultos, ninos, menores, mitad: bonos50.length + mitadManual }, precios);
   const total = calc.total;
   const rec = Number(recibido.replace(/\D/g, "")) || 0;
   const cambio = rec - total;
@@ -248,7 +250,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
           cedula, nombre, celular, email, fecha_visita: fecha, adultos, ninos, menores,
           metodo_pago: metodo, referencia_pago: referencia, acepta_datos: acepta,
           requiere_factura: factura, factura_datos: factura ? datosFactura : null,
-          sin_adulto_ok: sinAdultoOk, bono_ids: bonos50.map((b) => b.id),
+          sin_adulto_ok: sinAdultoOk, bono_ids: bonos50.map((b) => b.id), mitad_manual: mitadManual, mitad_ref: mitadRef,
         }),
       });
       const d = await r.json();
@@ -261,7 +263,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
       setImprimir("boletas");
       if (foto) subirFoto(d.compra.id, foto);
       setCedula(""); setNombre(""); setCelular(""); setEmail(""); setAdultos(1); setNinos(0); setMenores(0);
-      setCedulaConsulta(""); setBonos50([]);
+      setCedulaConsulta(""); setBonos50([]); setMitadManual(0); setMitadRef("");
       setRecibido(""); setReferencia(""); setFoto(null); setAcepta(false); setFactura(false); setDatosFactura(FACTURA_VACIA);
       if (fotoRef.current) fotoRef.current.value = "";
       if (autoImprimir) setTimeout(() => window.print(), 250);
@@ -374,6 +376,19 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
               </div>
             )}
 
+            <div className="tarjeta" style={{ marginTop: 10, padding: 10, borderColor: mitadManual ? "var(--oro)" : undefined }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <b>🎟️ Personas con cortesía 50%</b>
+                <button type="button" className="btn sec chico" disabled={mitadManual === 0} onClick={() => setMitadManual((n) => Math.max(0, n - 1))}>−</button>
+                <b style={{ minWidth: 24, textAlign: "center", fontSize: "1.2rem" }}>{mitadManual}</b>
+                <button type="button" className="btn sec chico" disabled={bonos50.length + mitadManual >= adultos + ninos} onClick={() => setMitadManual((n) => n + 1)}>+</button>
+                {mitadManual > 0 && <span className="suave">−{pesos(calc.descCortesia)} · cada una es para 1 persona (primero adultos)</span>}
+              </div>
+              {mitadManual > 0 && (
+                <input style={{ marginTop: 8 }} value={mitadRef} onChange={(e) => setMitadRef(e.target.value.slice(0, 120))}
+                  placeholder="N.° impreso de las cortesías 50% (ej. 1234, 1235) o quién autorizó" />
+              )}
+            </div>
             {bonos50.length > 0 && (
               <div className="aviso" style={{ marginTop: 8 }}>
                 <b>🎁 {bonos50.length} cortesía{bonos50.length > 1 ? "s" : ""} del 50%</b> · {Math.min(bonos50.length, adultos + ninos)} persona{bonos50.length > 1 ? "s" : ""} a mitad de precio · −{pesos(calc.descCortesia || calc.mitad)}
