@@ -5,6 +5,7 @@ import { emailValido } from "@/lib/correo";
 import { fechasVenta, hoyBogota } from "@/lib/config";
 import { firmaVarias, tokenCortesia, verificarToken } from "@/lib/firma";
 import { codigoImpreso } from "@/lib/impresa";
+import { renovarAliado, urlAliado } from "@/lib/aliado";
 
 export const dynamic = "force-dynamic";
 
@@ -248,6 +249,16 @@ export async function POST(req: Request) {
         ...(celular ? { celular } : {}), ...(email ? { email } : {}),
       }).in("id", ids);
       return json({ ok, envio: env, enlace }, ok ? 200 : 502);
+    }
+
+    // ---------- Enlace de aliado de un lote (admin): ver / renovar ----------
+    if (b.accion === "aliado") {
+      if (s.rol !== "admin") return json({ error: "Requiere clave de administrador" }, 403);
+      const lote = String(b.lote ?? "");
+      const { count } = await db().from("cortesia_bonos").select("id", { count: "exact", head: true }).eq("lote", lote);
+      if (!count) return json({ error: "Lote no encontrado" }, 404);
+      if (b.renovar === true) await renovarAliado(lote, s.nombre);
+      return json({ url: await urlAliado(origenPublico(req), lote) });
     }
 
     // ---------- Anular (admin) ----------

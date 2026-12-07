@@ -37,5 +37,5 @@ export async function middleware(req: NextRequest) {
 
 // Públicas: login, salud, boletas del cliente (/c/), compra en línea, privacidad
 export const config = {
-  matcher: ["/((?!login|api/login|api/salud|api/online|api/qr|api/cierre-pdf|c/|cortesia/|comprar|privacidad|_next/|logo|icon|favicon).*)"],
+  matcher: ["/((?!login|api/login|api/salud|api/online|api/qr|api/cierre-pdf|c/|cortesia/|aliado/|api/aliado|comprar|privacidad|_next/|logo|icon|favicon).*)"],
 };

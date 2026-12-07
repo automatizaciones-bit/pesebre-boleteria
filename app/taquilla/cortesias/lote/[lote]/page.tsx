@@ -2,6 +2,7 @@ import { db, sesionActual } from "@/lib/db";
 import { tokenCortesia } from "@/lib/firma";
 import Vale from "@/components/Vale";
 import ImprimirLote from "./ImprimirLote";
+import EnlaceAliado from "@/components/EnlaceAliado";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function Pagina({ params }: { params: Promise<{ lote: strin
       <div className="no-imprimir">
         <h1>🎁 Lote de cortesías</h1>
         <p>{vales.length} cortesía(s) del <b>{v0.porcentaje}%</b> · {v0.entidad}{v0.porcentaje === 100 ? ` · ${v0.personas} persona(s) c/u` : ""}{v0.prueba ? " · 🧪 CAPACITACIÓN" : ""}</p>
+        {s?.rol === "admin" && <EnlaceAliado lote={decodeURIComponent(lote)} entidad={v0.entidad} cantidad={vales.length} />}
         <ImprimirLote vales={vales.map((v) => ({ id: v.id, codigo: v.codigo, qr: v.qr, estado: v.estado, entidad: v.entidad, porcentaje: v.porcentaje, personas: v.personas, enviada_a: v.enviada_a, enviada_at: v.enviada_at }))} />
       </div>
       <div className="vales-hoja">
