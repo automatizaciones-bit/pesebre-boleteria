@@ -11,6 +11,8 @@ export default function Aliado({ lote, firma, entidad, prueba, vales: inicial }:
   const [dest, setDest] = useState({ nombre: "", celular: "" });
   const [copiada, setCopiada] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [ok, setOk] = useState("");
+  const [enviando, setEnviando] = useState(false);
   const origen = typeof window !== "undefined" ? window.location.origin : "";
   const enlace = (v: V) => `${origen}/cortesia/${v.qr}`;
   const usadas = vales.filter((v) => v.estado === "redimida");
@@ -23,14 +25,33 @@ export default function Aliado({ lote, firma, entidad, prueba, vales: inicial }:
     `(${v.porcentaje === 100 ? `entrada gratis para ${v.personas} persona${v.personas > 1 ? "s" : ""}` : "media entrada"}).\n\n` +
     `Muestra este QR en la entrada con tu cédula, cualquier día del 4 de diciembre al 3 de enero. Sirve *una sola vez*:\n${enlace(v)}\n\nCortesía N.° ${v.codigo} · ${entidad}`;
 
-  const enviar = (v: V) => {
-    setError("");
+  const validar = () => {
     const cel = dest.celular.replace(/\D/g, "");
-    if (dest.nombre.trim().length < 2) return setError("Escribe el nombre de la persona.");
-    if (!/^3\d{9}$/.test(cel)) return setError("Celular inválido: 10 dígitos, empieza por 3.");
-    // Se marca como enviada (keepalive: sigue aunque se abra WhatsApp) y se abre el WhatsApp del aliado con el mensaje listo
-    fetch("/api/aliado", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lote, firma, id: v.id, nombre: dest.nombre.trim(), celular: cel }) }).catch(() => {});
+    if (dest.nombre.trim().length < 2) { setError("Escribe el nombre de la persona."); return null; }
+    if (!/^3\d{9}$/.test(cel)) { setError("Celular inválido: 10 dígitos, empieza por 3."); return null; }
+    return cel;
+  };
+  const marcarLocal = (v: V, cel: string) =>
     setVales((xs) => xs.map((x) => (x.id === v.id ? { ...x, enviada_a: `${dest.nombre.trim()} · ${cel}`, enviada_at: new Date().toISOString() } : x)));
+  // Opción principal: la envía el WhatsApp oficial del Pesebre
+  const enviarApi = async (v: V) => {
+    setError(""); setOk("");
+    const cel = validar(); if (!cel) return;
+    setEnviando(true);
+    try {
+      const r = await fetch("/api/aliado", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lote, firma, id: v.id, nombre: dest.nombre.trim(), celular: cel, modo: "api" }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setError(d.error || "No se pudo enviar"); return; }
+      marcarLocal(v, cel); setOk(`✅ Cortesía N.° ${v.codigo} enviada a ${dest.nombre.trim()} por WhatsApp.`);
+      setAbierta(null); setDest({ nombre: "", celular: "" });
+    } catch { setError("Sin conexión. Intenta de nuevo."); } finally { setEnviando(false); }
+  };
+  // Alternativa: abrir el WhatsApp del aliado con el mensaje listo
+  const enviarPropio = (v: V) => {
+    setError(""); setOk("");
+    const cel = validar(); if (!cel) return;
+    fetch("/api/aliado", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lote, firma, id: v.id, nombre: dest.nombre.trim(), celular: cel, modo: "marcar" }) }).catch(() => {});
+    marcarLocal(v, cel);
     const url = `https://wa.me/57${cel}?text=${encodeURIComponent(texto(v, dest.nombre))}`;
     setAbierta(null); setDest({ nombre: "", celular: "" });
     window.location.href = url;
@@ -53,7 +74,7 @@ export default function Aliado({ lote, firma, entidad, prueba, vales: inicial }:
         <summary><b>¿Cómo funciona?</b></summary>
         <ol style={{ margin: "8px 0 0", paddingLeft: 20 }}>
           <li>Toca <b>Enviar</b> en una cortesía disponible y escribe el nombre y celular de tu invitado.</li>
-          <li>Se abre tu WhatsApp con el mensaje y el QR listos: solo dale enviar.</li>
+          <li>Dale <b>Enviar por WhatsApp</b>: a tu invitado le llega su cortesía con el QR desde el WhatsApp oficial del Pesebre. Si prefieres, la puedes mandar desde tu propio WhatsApp.</li>
           <li>El invitado muestra el QR en la entrada con su cédula. Cada cortesía sirve una sola vez.</li>
         </ol>
         <p className="suave" style={{ marginBottom: 0 }}>También puedes <b>copiar</b> el mensaje y mandarlo por otro medio. No compartas esta página: es solo para ti.</p>
@@ -63,6 +84,7 @@ export default function Aliado({ lote, firma, entidad, prueba, vales: inicial }:
           <button key={k} type="button" className={`btn chico ${filtro === k ? "" : "sec"}`} onClick={() => setFiltro(k)}>{t}</button>
         ))}
       </div>
+      {ok && <div className="tarjeta" style={{ borderColor: "#1fae54", marginBottom: 8 }}>{ok}</div>}
       {lista.length === 0 && <p className="suave">No hay cortesías en esta lista.</p>}
       {lista.map((v) => (
         <div key={v.id} className="tarjeta" style={{ marginBottom: 8, padding: 12 }}>
@@ -90,7 +112,8 @@ export default function Aliado({ lote, firma, entidad, prueba, vales: inicial }:
                 <div><label>Celular</label><input inputMode="tel" value={dest.celular} placeholder="3001234567" onChange={(e) => setDest({ ...dest, celular: e.target.value.replace(/\D/g, "").slice(0, 10) })} /></div>
               </div>
               {error && <div className="error">{error}</div>}
-              <button type="button" className="btn wa" style={{ marginTop: 8, width: "100%" }} onClick={() => enviar(v)}>📲 Abrir WhatsApp y enviar</button>
+              <button type="button" className="btn wa" style={{ marginTop: 8, width: "100%" }} disabled={enviando} onClick={() => enviarApi(v)}>{enviando ? "Enviando…" : "📲 Enviar por WhatsApp"}</button>
+              <button type="button" className="btn sec chico" style={{ marginTop: 6, width: "100%" }} onClick={() => enviarPropio(v)}>o mandarla desde mi WhatsApp</button>
             </div>
           )}
         </div>
