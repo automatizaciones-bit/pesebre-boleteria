@@ -214,6 +214,9 @@ export async function POST(req: Request) {
       await db().from("cortesia_bonos").update({
         enviada_a: [nombre, celular, email].filter(Boolean).join(" · "), enviada_at: ok ? new Date().toISOString() : null,
         celular: celular || bono.celular, email: email || bono.email,
+        // Datos de la persona a quien se le asigna (opcional): quedan guardados en la cortesía
+        ...(soloDigitos(b.cedula).length >= 5 ? { cedula: soloDigitos(b.cedula), nombre } : {}),
+        ...(texto(b.notas, 200) ? { notas: texto(b.notas, 200) } : {}),
       }).eq("id", bono.id);
       return json({ ok, envio: env }, ok ? 200 : 502);
     }
