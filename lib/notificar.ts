@@ -105,7 +105,7 @@ export async function notificarCortesia(b: { codigo: string; entidad: string; po
   const res: ResultadoEnvio = { correo: "no configurado", whatsapp: "no configurado" };
   const enlace = `${origen}/cortesia/${qr}`;
   const imagenUrl = `${origen}/api/qr-cortesia/${qr}.png`;
-  const que = b.porcentaje === 100 ? `entrada gratis para ${b.personas} persona${b.personas > 1 ? "s" : ""}` : "una entrada a mitad de precio";
+  const que = b.porcentaje === 100 ? `entrada gratis para ${b.personas} persona${b.personas > 1 ? "s" : ""}` : (b.personas > 1 ? `${b.personas} entradas a mitad de precio` : "una entrada a mitad de precio");
   const detalle = `CORTESÍA ${b.porcentaje}% · ${que} · ${b.entidad}`;
 
   if (whatsappConfig().activo) {
@@ -146,7 +146,7 @@ export async function notificarCortesias(bonos: { codigo: string; entidad: strin
   const res: ResultadoEnvio = { correo: "no configurado", whatsapp: "no configurado" };
   const n = bonos.length;
   const personas = bonos.reduce((a, b) => a + (b.porcentaje === 100 ? b.personas : 0), 0);
-  const medias = bonos.filter((b) => b.porcentaje === 50).length;
+  const medias = bonos.filter((b) => b.porcentaje === 50).reduce((a, b) => a + b.personas, 0);
   const que = [personas ? `${n > 1 ? `${n} cortesías · ` : ""}entrada gratis para ${personas} persona${personas > 1 ? "s" : ""}` : "",
     medias ? `${medias} entrada${medias > 1 ? "s" : ""} a mitad de precio` : ""].filter(Boolean).join(" y ");
   const entidad = Array.from(new Set(bonos.map((b) => b.entidad))).join(", ");

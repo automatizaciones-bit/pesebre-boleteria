@@ -27,9 +27,8 @@ export async function POST(req: Request) {
   const tomados: number[] = [];
   const soltar = async () => { for (const id of tomados) await db().rpc("liberar_bono", { p_id: id }); };
   if (bonoIds.length) {
-    if (bonoIds.length > d.adultos + d.ninos)
-      return json({ error: `Hay ${bonoIds.length} cortesías del 50% pero solo ${d.adultos + d.ninos} persona(s) que pagan: cada cortesía es para una persona.` }, 400);
     const entidades: string[] = [];
+    let personas50 = 0;
     for (const id of bonoIds) {
       const { data: bono } = await db().from("cortesia_bonos").select("*").eq("id", id).eq("prueba", s.prueba).maybeSingle();
       if (!bono) { await soltar(); return json({ error: "Una de las cortesías no existe" }, 404); }
@@ -40,9 +39,11 @@ export async function POST(req: Request) {
       if (!t.ok) { await soltar(); return json({ error: `La cortesía ${bono.codigo ?? id} ${t.motivo === "redimida" ? "YA FUE USADA" : "no está disponible"}.` }, 409); }
       tomados.push(id);
       entidades.push(bono.entidad);
+      personas50 += Math.max(1, Number(bono.personas) || 1);
     }
-    d.descuento50 = bonoIds.length;
-    d.motivo = `Cortesía 50% ×${bonoIds.length} · ${Array.from(new Set(entidades)).join(", ")}`;
+    // Una cortesía del 50% de grupo (N personas) deja N entradas a mitad de precio; si vienen menos, se aplica a los que pagan
+    d.descuento50 = Math.min(personas50, d.adultos + d.ninos);
+    d.motivo = `Cortesía 50% ×${d.descuento50} · ${Array.from(new Set(entidades)).join(", ")}`;
   }
 
   // Cortesías del 50% FÍSICAS sin código en el sistema: se cuentan por persona y se anota su número / quién autorizó
@@ -50,8 +51,9 @@ export async function POST(req: Request) {
   if (manual) {
     const ref = String(cuerpo.mitad_ref ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
     if (ref.length < 2) { await soltar(); return json({ error: "Escribe el número de las cortesías físicas del 50% (o quién las autorizó)." }, 400); }
-    if (bonoIds.length + manual > d.adultos + d.ninos) { await soltar(); return json({ error: `Hay ${bonoIds.length + manual} personas con 50% pero solo ${d.adultos + d.ninos} que pagan.` }, 400); }
-    d.descuento50 = bonoIds.length + manual;
+    const ya = Number(d.descuento50) || 0;
+    if (ya + manual > d.adultos + d.ninos) { await soltar(); return json({ error: `Hay ${ya + manual} personas con 50% pero solo ${d.adultos + d.ninos} que pagan.` }, 400); }
+    d.descuento50 = ya + manual;
     d.motivo = [d.motivo, `Cortesía 50% ×${manual} (física N.° ${ref})`].filter(Boolean).join(" · ");
   }
 

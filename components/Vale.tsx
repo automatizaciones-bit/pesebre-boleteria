@@ -8,7 +8,7 @@ export default function Vale({ v, logo = "/logo-print.png" }: { v: ValeDatos; lo
     <div className="vale">
       <img src={logo} alt="El Gran Pesebre de Tenjo 2026" className="vale-logo" />
       <div className="vale-tipo">CORTESÍA {v.porcentaje}%</div>
-      <div className="vale-det">{v.porcentaje === 100 ? `Entrada gratis · ${v.personas} persona${v.personas > 1 ? "s" : ""}` : "Una entrada a mitad de precio"}</div>
+      <div className="vale-det">{v.porcentaje === 100 ? `Entrada gratis · ${v.personas} persona${v.personas > 1 ? "s" : ""}` : (v.personas > 1 ? `${v.personas} entradas a mitad de precio (grupo)` : "Una entrada a mitad de precio")}</div>
       <div className="vale-qr"><Qr texto={v.qr} /></div>
       <div className="vale-num">N.° {v.codigo.replace(/(\d{4})(\d{4})/, "$1 $2")}</div>
       <div className="vale-ent">{v.entidad}</div>

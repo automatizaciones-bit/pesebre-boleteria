@@ -173,7 +173,14 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [bonos50, setBonos50] = useState<(Bono & { codigo?: string | null })[]>([]);   // cortesías 50%: una por persona
   const [mitadManual, setMitadManual] = useState(0);   // cortesías 50% físicas (sin código en el sistema)
   const [mitadRef, setMitadRef] = useState("");
-  const agregar50 = (b: Bono & { codigo?: string | null }) => setBonos50((xs) => (xs.some((x) => x.id === b.id) ? xs : [...xs, b]));
+  const agregar50 = (b: Bono & { codigo?: string | null }) => {
+    if (bonos50.some((x) => x.id === b.id)) return;
+    const nuevos = [...bonos50, b];
+    setBonos50(nuevos);
+    // Vale de grupo: si la venta tiene menos personas que pagan, se completan como adultos
+    const faltan = nuevos.reduce((a, x) => a + Math.max(1, x.personas || 1), 0) - (adultos + ninos);
+    if (faltan > 0) setAdultos(adultos + faltan);
+  };
   const [codCort, setCodCort] = useState("");
   const [canje, setCanje] = useState<BonoCodigo | null>(null);
   const [errCort, setErrCort] = useState("");
@@ -206,7 +213,8 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
     try { localStorage.setItem("autoImprimir", v ? "1" : "0"); } catch {}
   };
 
-  const calc = calcularCompra({ adultos, ninos, menores, mitad: bonos50.length + mitadManual }, precios);
+  const personas50 = bonos50.reduce((a, b) => a + Math.max(1, b.personas || 1), 0);   // un vale de grupo cuenta por sus personas
+  const calc = calcularCompra({ adultos, ninos, menores, mitad: Math.min(personas50, adultos + ninos) + mitadManual }, precios);
   const total = calc.total;
   const rec = Number(recibido.replace(/\D/g, "")) || 0;
   const cambio = rec - total;
@@ -381,7 +389,7 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
                 <b>🎟️ Personas con cortesía 50%</b>
                 <button type="button" className="btn sec chico" disabled={mitadManual === 0} onClick={() => setMitadManual((n) => Math.max(0, n - 1))}>−</button>
                 <b style={{ minWidth: 24, textAlign: "center", fontSize: "1.2rem" }}>{mitadManual}</b>
-                <button type="button" className="btn sec chico" disabled={bonos50.length + mitadManual >= adultos + ninos} onClick={() => setMitadManual((n) => n + 1)}>+</button>
+                <button type="button" className="btn sec chico" disabled={Math.min(personas50, adultos + ninos) + mitadManual >= adultos + ninos} onClick={() => setMitadManual((n) => n + 1)}>+</button>
                 {mitadManual > 0 && <span className="suave">−{pesos(calc.descCortesia)} · cada una es para 1 persona (primero adultos)</span>}
               </div>
               {mitadManual > 0 && (
@@ -391,8 +399,8 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
             </div>
             {bonos50.length > 0 && (
               <div className="aviso" style={{ marginTop: 8 }}>
-                <b>🎁 {bonos50.length} cortesía{bonos50.length > 1 ? "s" : ""} del 50%</b> · {Math.min(bonos50.length, adultos + ninos)} persona{bonos50.length > 1 ? "s" : ""} a mitad de precio · −{pesos(calc.descCortesia || calc.mitad)}
-                {bonos50.length > adultos + ninos && <div style={{ color: "#ff9b9b" }}>Hay más cortesías que personas que pagan: quita alguna o suma personas.</div>}
+                <b>🎁 {bonos50.length} cortesía{bonos50.length > 1 ? "s" : ""} del 50%</b> · {Math.min(personas50, adultos + ninos)} persona{Math.min(personas50, adultos + ninos) > 1 ? "s" : ""} a mitad de precio · −{pesos(calc.descCortesia || calc.mitad)}
+                {personas50 > adultos + ninos && <div style={{ color: "#ffd97a" }}>La cortesía es para {personas50} personas y en la venta hay {adultos + ninos} que pagan: suma las personas que vienen (si vienen menos, se aplica solo a ellas).</div>}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                   {bonos50.map((b) => (
                     <span key={b.id} className="btn sec chico" style={{ cursor: "default" }}>N.° {b.codigo ?? b.id} · {b.entidad}

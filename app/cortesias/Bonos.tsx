@@ -100,7 +100,7 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
         </div>
         <div className="fila">
           <div><label>Tipo</label><select value={gen.porcentaje} onChange={(e) => setGen({ ...gen, porcentaje: e.target.value })}><option value="100">100% (gratis)</option><option value="50">50% (media entrada) — se cobra en la venta</option></select></div>
-          <div><label>Personas por cortesía</label><input inputMode="numeric" disabled={gen.porcentaje === "50"} value={gen.porcentaje === "50" ? "1" : gen.personas} onChange={(e) => setGen({ ...gen, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
+          <div><label>Personas por cortesía (grupo / familia, 1 solo QR)</label><input inputMode="numeric" value={gen.personas} onChange={(e) => setGen({ ...gen, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
         </div>
         <button className="btn" style={{ marginTop: 10 }} disabled={ocupado || !(Number(gen.cantidad) >= 1) || gen.entidad.trim().length < 2} onClick={generar}>
           Generar {gen.cantidad || 0} cortesía(s)
@@ -162,7 +162,7 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
         </div>
         <div className="fila">
           <div><label>Tipo</label><select value={uno.porcentaje} onChange={(e) => setUno({ ...uno, porcentaje: e.target.value })}><option value="100">100% (gratis)</option><option value="50">50% (media entrada) — se cobra en la venta</option></select></div>
-          <div><label>Personas</label><input inputMode="numeric" disabled={uno.porcentaje === "50"} value={uno.porcentaje === "50" ? "1" : uno.personas} onChange={(e) => setUno({ ...uno, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
+          <div><label>Personas</label><input inputMode="numeric" value={uno.personas} onChange={(e) => setUno({ ...uno, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
         </div>
         <button className="btn" style={{ marginTop: 10 }} disabled={ocupado || uno.cedula.length < 5 || uno.nombre.trim().length < 3 || uno.entidad.trim().length < 2}
           onClick={async () => { if (await subir([uno])) setUno({ cedula: "", nombre: "", celular: "", entidad: uno.entidad, porcentaje: uno.porcentaje, personas: "1" }); }}>Agregar cortesía</button>

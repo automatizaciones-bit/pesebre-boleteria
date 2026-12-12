@@ -9,7 +9,7 @@ import { renovarAliado, urlAliado } from "@/lib/aliado";
 
 export const dynamic = "force-dynamic";
 
-// Cortesías por cédula (sin fecha). 100% = N personas gratis · 50% = UNA entrada a mitad de precio.
+// Cortesías por cédula o código (sin fecha). 100% = N personas gratis · 50% = N entradas a mitad de precio (un solo código para el grupo).
 //  GET  ?cedula=123            → cortesías de esa cédula (cualquier usuario; capacitación sólo ve las suyas)
 //  GET  ?lista=1[&prueba=1]    → todas, agrupadas por entidad (admin)
 //  POST { accion: "cargar", filas: [...], prueba }      (admin) carga desde Excel / una por una
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
         const nombre = texto(f.nombre);
         const entidad = texto(f.entidad || b.entidad, 60);
         const pct = Number(String(f.porcentaje ?? b.porcentaje ?? "").replace(/\D/g, ""));
-        const personas = pct === 50 ? 1 : Math.max(1, Math.min(30, Number(f.personas) || 1));
+        const personas = Math.max(1, Math.min(30, Number(f.personas) || 1));
         const cel = soloDigitos(f.celular, 13).replace(/^57(?=3\d{9}$)/, "");
         if (cedula.length < 5) return errores.push({ fila: i + 1, error: "cédula inválida" });
         if (nombre.length < 3) return errores.push({ fila: i + 1, error: "falta el nombre" });
@@ -155,7 +155,7 @@ export async function POST(req: Request) {
       const cantidad = Math.floor(Number(b.cantidad) || 0);
       const entidad = texto(b.entidad, 60);
       const pct = Number(b.porcentaje);
-      const personas = pct === 50 ? 1 : Math.max(1, Math.min(30, Number(b.personas) || 1));
+      const personas = Math.max(1, Math.min(30, Number(b.personas) || 1));
       if (cantidad < 1 || cantidad > 500) return json({ error: "Cantidad entre 1 y 500 por lote" }, 400);
       if (entidad.length < 2) return json({ error: "Escribe la entidad / para quién son" }, 400);
       if (pct !== 50 && pct !== 100) return json({ error: "El porcentaje debe ser 100 o 50" }, 400);

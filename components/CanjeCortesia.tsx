@@ -64,7 +64,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
         <div>
           <div className="suave">Cortesía N.° <b style={{ letterSpacing: 2 }}>{bono.codigo ?? bono.id}</b></div>
-          <div style={{ fontSize: "1.5rem", fontWeight: 800, color }}>{bono.porcentaje}% · {bono.porcentaje === 100 ? `${bono.personas} persona${bono.personas > 1 ? "s" : ""} gratis` : "1 entrada a mitad de precio"}</div>
+          <div style={{ fontSize: "1.5rem", fontWeight: 800, color }}>{bono.porcentaje}% · {bono.porcentaje === 100 ? `${bono.personas} persona${bono.personas > 1 ? "s" : ""} gratis` : `${bono.personas > 1 ? bono.personas + " entradas" : "1 entrada"} a mitad de precio`}</div>
           <div>{bono.entidad}</div>
         </div>
         <button type="button" className="btn sec chico" onClick={onCerrar}>✕</button>
@@ -82,7 +82,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
       )}
       {bono.estado === "pendiente" && bono.porcentaje === 50 && modo === "taquilla" && (
         <div style={{ marginTop: 10 }}>
-          <p className="suave" style={{ marginTop: 0 }}>Se aplica a la venta que estás haciendo: una entrada (adulto, o niño si no hay adultos) queda a mitad de precio. El nombre y la cédula son los de la venta.</p>
+          <p className="suave" style={{ marginTop: 0 }}>Se aplica a la venta que estás haciendo: {bono.personas > 1 ? `${bono.personas} entradas del grupo quedan` : "una entrada queda"} a mitad de precio (primero adultos, luego niños). Pon en la venta a todas las personas del grupo. El nombre y la cédula son los de la venta.</p>
           <button type="button" className="btn" onClick={() => onAplicar50?.(bono)}>Aplicar a esta venta</button>
         </div>
       )}

@@ -73,7 +73,7 @@ export default function CortesiaCedula({ modo, cedula, fecha, onRedimida, bono50
         return (
           <div key={b.id} style={{ borderTop: "1px solid #ffffff22", marginTop: 8, paddingTop: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span><b style={{ color: b.porcentaje === 100 ? "#5ee28f" : "var(--oro-claro)" }}>{b.porcentaje}%</b> · {b.entidad} · {b.porcentaje === 100 ? `${b.personas} persona${b.personas > 1 ? "s" : ""} gratis` : "1 entrada a mitad de precio"}</span>
+              <span><b style={{ color: b.porcentaje === 100 ? "#5ee28f" : "var(--oro-claro)" }}>{b.porcentaje}%</b> · {b.entidad} · {b.porcentaje === 100 ? `${b.personas} persona${b.personas > 1 ? "s" : ""} gratis` : `${b.personas > 1 ? b.personas + " entradas" : "1 entrada"} a mitad de precio`}</span>
               {b.estado === "redimida" && <span style={{ color: "#ff9b9b" }}>YA USADA {cuando(b.redimida_at)}{b.redimida_por ? ` · ${b.redimida_por}` : ""}</span>}
               {b.estado === "anulada" && <span style={{ color: "#ff9b9b" }}>ANULADA</span>}
             </div>
