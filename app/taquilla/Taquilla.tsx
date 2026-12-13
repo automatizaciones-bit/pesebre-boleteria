@@ -173,6 +173,14 @@ export default function Taquilla({ precios, fechas, puesto }: { precios: Precios
   const [bonos50, setBonos50] = useState<(Bono & { codigo?: string | null })[]>([]);   // cortesías 50%: una por persona
   const [mitadManual, setMitadManual] = useState(0);   // cortesías 50% físicas (sin código en el sistema)
   const [mitadRef, setMitadRef] = useState("");
+  // Llega desde Cortesías → "Cobrar venta con 50%": prepara la venta con N personas a mitad de precio
+  useEffect(() => {
+    const n = Math.floor(Number(new URLSearchParams(window.location.search).get("mitad")) || 0);
+    if (n >= 1 && n <= 30) {
+      setAdultos(n); setMitadManual(n); setMitadRef("Cortesía 50% de grupo");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
   const agregar50 = (b: Bono & { codigo?: string | null }) => {
     if (bonos50.some((x) => x.id === b.id)) return;
     const nuevos = [...bonos50, b];

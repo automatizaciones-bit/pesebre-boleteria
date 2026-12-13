@@ -102,9 +102,18 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
           <div><label>Tipo</label><select value={gen.porcentaje} onChange={(e) => setGen({ ...gen, porcentaje: e.target.value })}><option value="100">100% (gratis)</option><option value="50">50% (media entrada) — se cobra en la venta</option></select></div>
           <div><label>Personas por cortesía (grupo / familia, 1 solo QR)</label><input inputMode="numeric" value={gen.personas} onChange={(e) => setGen({ ...gen, personas: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></div>
         </div>
-        <button className="btn" style={{ marginTop: 10 }} disabled={ocupado || !(Number(gen.cantidad) >= 1) || gen.entidad.trim().length < 2} onClick={generar}>
-          Generar {gen.cantidad || 0} cortesía(s)
-        </button>
+        {!esAdmin && gen.porcentaje === "50" ? (
+          <div className="aviso" style={{ marginTop: 10 }}>
+            <b>La cortesía del 50% se COBRA como una venta.</b> El cliente paga su media entrada y recibe <b>un solo QR para todo el grupo</b>; así la plata queda en la caja y en el informe del día.
+            <div style={{ marginTop: 8 }}>
+              <a className="btn" href={`/taquilla?mitad=${Math.max(1, Math.min(30, Number(gen.personas) || 1))}`}>💵 Cobrar venta con 50% para {Math.max(1, Math.min(30, Number(gen.personas) || 1))} persona(s)</a>
+            </div>
+          </div>
+        ) : (
+          <button className="btn" style={{ marginTop: 10 }} disabled={ocupado || !(Number(gen.cantidad) >= 1) || gen.entidad.trim().length < 2} onClick={generar}>
+            Generar {gen.cantidad || 0} cortesía(s)
+          </button>
+        )}
         {datos && datos.lotes.length > 0 && (
           <table className="grupo-tabla" style={{ width: "100%", marginTop: 12 }}>
             <thead><tr><th style={{ textAlign: "left" }}>Lote</th><th style={{ textAlign: "left" }}>Entidad</th><th>%</th><th>Cantidad</th><th>Sin usar</th><th></th></tr></thead>
