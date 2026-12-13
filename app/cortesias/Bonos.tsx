@@ -106,7 +106,17 @@ export default function Bonos({ esAdmin = true }: { esAdmin?: boolean }) {
           <div className="aviso" style={{ marginTop: 10 }}>
             <b>La cortesía del 50% se COBRA como una venta.</b> El cliente paga su media entrada y recibe <b>un solo QR para todo el grupo</b>; así la plata queda en la caja y en el informe del día.
             <div style={{ marginTop: 8 }}>
-              <a className="btn" href={`/taquilla?mitad=${Math.max(1, Math.min(30, Number(gen.personas) || 1))}`}>💵 Cobrar venta con 50% para {Math.max(1, Math.min(30, Number(gen.personas) || 1))} persona(s)</a>
+              <a className="btn" href={`/taquilla?mitad=${Math.max(1, Math.min(30, Number(gen.personas) || 1))}`}>💵 Ya paga: cobrar venta con 50% para {Math.max(1, Math.min(30, Number(gen.personas) || 1))} persona(s)</a>
+              <div className="suave" style={{ marginTop: 4 }}>Abre Nueva venta: pones cédula, celular y nombre, cobras, y al vender se genera el QR del grupo y le llega por WhatsApp.</div>
+            </div>
+            <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.15)" }}>
+              <b>¿Paga cuando llegue?</b> Crea el vale y envíaselo. <b>Cuando llegue</b>, digitan el número del vale en «🎁 N.° de cortesía» → «Aplicar a esta venta» y se cobra ahí.
+              <div style={{ marginTop: 6 }}>
+                <button type="button" className="btn sec" disabled={ocupado || !(Number(gen.cantidad) >= 1) || gen.entidad.trim().length < 2} onClick={generar}>
+                  Crear {gen.cantidad || 0} vale(s) del 50% para enviar
+                </button>
+                {gen.entidad.trim().length < 2 && <span className="suave"> · escribe la entidad / para quién</span>}
+              </div>
             </div>
           </div>
         ) : (
