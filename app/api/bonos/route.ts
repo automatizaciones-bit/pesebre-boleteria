@@ -22,6 +22,7 @@ type Bono = {
   id: number; codigo: string | null; lote: string | null; cedula: string | null; nombre: string | null; celular: string | null; entidad: string; porcentaje: 50 | 100;
   personas: number; estado: string; compra_id: number | null; email?: string | null; redimida_at: string | null; redimida_por: string | null;
   redimida_en: string | null; cargado_por: string | null; notas: string | null; prueba: boolean; created_at: string;
+  reutilizable?: boolean; usos?: number; max_usos?: number | null;
 };
 
 const soloDigitos = (v: unknown, max = 12) => String(v ?? "").replace(/\D/g, "").slice(0, max);
@@ -160,6 +161,10 @@ export async function POST(req: Request) {
       if (entidad.length < 2) return json({ error: "Escribe la entidad / para quién son" }, 400);
       if (pct !== 50 && pct !== 100) return json({ error: "El porcentaje debe ser 100 o 50" }, 400);
       const prueba = s.rol === "admin" ? b.prueba === true : s.prueba;
+      // Convenio (admin): un solo QR que se usa varias veces (ej. Policía, Bomberos)
+      const reutilizable = s.rol === "admin" && b.reutilizable === true;
+      const maxUsos = reutilizable && Number(b.max_usos) > 0 ? Math.floor(Number(b.max_usos)) : null;
+      if (reutilizable && pct !== 100) return json({ error: "Los convenios son del 100%" }, 400);
       const lote = `${new Date().toLocaleString("sv-SE", { timeZone: "America/Bogota" }).slice(0, 16).replace(/\D/g, "")}-${crypto.getRandomValues(new Uint16Array(1))[0].toString(36)}`;
       const creados: string[] = [];
       for (let intento = 0; creados.length < cantidad && intento < 6; intento++) {
@@ -170,6 +175,7 @@ export async function POST(req: Request) {
         if (!libres.length) continue;
         const { error } = await db().from("cortesia_bonos").insert(libres.map((codigo) => ({
           codigo, lote, entidad, porcentaje: pct, personas, cargado_por: s.nombre, prueba, notas: texto(b.notas, 200) || null,
+          ...(reutilizable ? { reutilizable: true, max_usos: maxUsos } : {}),
         })));
         if (!error) creados.push(...libres);
         else if (error.code !== "23505") return json({ error: explicar(error) }, 500);
@@ -289,6 +295,33 @@ export async function POST(req: Request) {
 
       if (soloDigitos(b.cedula || bono0.cedula, 12).length < 5 || texto(b.nombre || bono0.nombre).length < 3)
         return json({ error: "Escribe el nombre y la cédula de quien usa la cortesía" }, 400);
+
+      // ---- CONVENIO reutilizable: cada uso es una entrada nueva; la cortesía NO se gasta ----
+      if (bono0.reutilizable) {
+        const cedulaC = soloDigitos(b.cedula), nombreC = texto(b.nombre);
+        if (cedulaC.length < 5 || nombreC.length < 3) return json({ error: "Escribe el nombre y la cédula de quien viene por el convenio" }, 400);
+        const { data: u, error: eu } = await db().rpc("usar_convenio", { p_id: bono0.id, p_cedula: cedulaC });
+        if (eu) return json({ error: explicar(eu) }, 500);
+        if (!u.ok) return json({ error: u.motivo === "cedula_repetida" ? `La cédula ${cedulaC} ya entró con el convenio ${bono0.entidad}.`
+          : u.motivo === "agotado" ? `El convenio ${bono0.entidad} ya completó sus ${bono0.max_usos} ingresos.`
+          : u.motivo === "anulada" ? "Este convenio fue anulado." : "No se pudo usar el convenio" }, 409);
+        const dc = limpiar({
+          cedula: cedulaC, nombre: nombreC, celular: b.celular || "", email: b.email || "", fecha_visita: fecha,
+          adultos, ninos, menores, motivo: `Convenio 100% · ${bono0.entidad} · uso ${u.usos}`, acepta_datos: true,
+        }, "cortesia", s.nombre);
+        dc.autorizado_por = bono0.entidad;
+        dc.prueba = s.prueba;
+        if (!/^3\d{9}$/.test(dc.celular)) dc.celular = "";
+        const vc = validar(dc);
+        const rc = vc ? { error: vc.error } : await guardarCompra(dc);
+        if (!rc.compra) { await db().rpc("liberar_convenio", { p_id: bono0.id }); return json({ error: rc.error ?? "No se pudo registrar el ingreso" }, 400); }
+        await db().from("compras").update({ bono_id: bono0.id }).eq("id", rc.compra.id);
+        let ingresoC = null;
+        if (ingresar) ingresoC = (await db().rpc("validar_grupo", { p_codigo: rc.compra.codigo, p_puerta: s.nombre, p_prueba: s.prueba })).data;
+        const envioC = dc.celular || dc.email ? await notificarCompra(rc.compra.id, origenPublico(req)) : { whatsapp: "sin celular" };
+        return json({ ok: true, compra: rc.compra, ingreso: ingresoC, envio: envioC, usos: u.usos });
+      }
+
       const { data: t, error: et } = await db().rpc("tomar_bono", { p_id: bono0.id, p_por: s.nombre, p_en: ingresar ? "porteria" : "taquilla", p_prueba: s.prueba });
       if (et) return json({ error: explicar(et) }, 500);
       if (!t.ok) {

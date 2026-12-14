@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function Pagina({ params }: { params: Promise<{ lote: string }> }) {
   const { lote } = await params;
   const s = await sesionActual();
-  const { data } = await db().from("cortesia_bonos").select("id, codigo, entidad, porcentaje, personas, estado, prueba, enviada_a, enviada_at")
+  const { data } = await db().from("cortesia_bonos").select("id, codigo, entidad, porcentaje, personas, estado, prueba, enviada_a, enviada_at, reutilizable, usos, max_usos")
     .eq("lote", decodeURIComponent(lote)).order("id");
   const vales = await Promise.all((data ?? []).filter((b) => s?.rol === "admin" || b.prueba === s?.prueba)
     .map(async (b) => ({ ...b, qr: await tokenCortesia(b.codigo) })));

@@ -6,6 +6,7 @@ export type BonoCodigo = {
   id: number; codigo: string | null; entidad: string; porcentaje: 50 | 100; personas: number;
   estado: "pendiente" | "redimida" | "anulada"; redimida_at: string | null; redimida_por: string | null;
   nombre: string | null; cedula: string | null; notas?: string | null;
+  reutilizable?: boolean; usos?: number; max_usos?: number | null;
 };
 
 const cuando = (s: string | null) => (s ? new Date(s).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : "");
@@ -35,8 +36,9 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
   onCerrar: () => void;
   onAplicar50?: (b: BonoCodigo) => void;
 }) {
-  const [nombre, setNombre] = useState(bono.nombre ?? "");
-  const [cedula, setCedula] = useState(bono.cedula ?? "");
+  const conv = !!bono.reutilizable;   // convenio: se usa varias veces, cada grupo con su propia cédula
+  const [nombre, setNombre] = useState(conv ? "" : bono.nombre ?? "");
+  const [cedula, setCedula] = useState(conv ? "" : bono.cedula ?? "");
   const [celular, setCelular] = useState("");
   const [email, setEmail] = useState("");
   const esNino = /niño/i.test(bono.notas ?? "");
@@ -66,6 +68,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
           <div className="suave">Cortesía N.° <b style={{ letterSpacing: 2 }}>{bono.codigo ?? bono.id}</b></div>
           <div style={{ fontSize: "1.5rem", fontWeight: 800, color }}>{bono.porcentaje}% · {bono.porcentaje === 100 ? `${bono.personas} persona${bono.personas > 1 ? "s" : ""} gratis` : `${bono.personas > 1 ? bono.personas + " entradas" : "1 entrada"} a mitad de precio`}</div>
           <div>{bono.entidad}</div>
+          {conv && <div className="aviso" style={{ marginTop: 6 }}>🤝 <b>CONVENIO</b>: este QR se usa varias veces, hasta {bono.personas} personas por grupo. Ingresos hasta ahora: <b>{bono.usos ?? 0}{bono.max_usos ? ` de ${bono.max_usos}` : ""}</b>. Pide la cédula de quien viene (cada cédula entra una sola vez).</div>}
         </div>
         <button type="button" className="btn sec chico" onClick={onCerrar}>✕</button>
       </div>
@@ -89,7 +92,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
 
       {bono.estado === "pendiente" && bono.porcentaje === 100 && (
         <div style={{ marginTop: 10 }}>
-          <p className="suave" style={{ marginTop: 0 }}>Datos de quien usa la cortesía (solo para el registro):</p>
+          <p className="suave" style={{ marginTop: 0 }}>{conv ? "Datos de quien viene con este grupo (obligatorios):" : "Datos de quien usa la cortesía (solo para el registro):"}</p>
           <div className="fila">
             <div><label>Nombre</label><input value={nombre} onChange={(e) => setNombre(e.target.value)} autoFocus /></div>
             <div><label>Cédula</label><input inputMode="numeric" value={cedula} onChange={(e) => setCedula(e.target.value.replace(/\D/g, "").slice(0, 12))} /></div>
@@ -105,7 +108,7 @@ export default function CanjeCortesia({ bono, modo, fecha, onRedimida, onCerrar,
               <Paso t="Adultos" v={cant.adultos} set={(v) => setCant({ ...cant, adultos: v })} puedeSumar={n < bono.personas} />
               <Paso t="Niños 6–14" v={cant.ninos} set={(v) => setCant({ ...cant, ninos: v })} puedeSumar={n < bono.personas} />
               <Paso t="Menores de 6" v={cant.menores} set={(v) => setCant({ ...cant, menores: v })} puedeSumar={n < bono.personas} />
-              {bono.personas > 1 && <p className="suave" style={{ margin: "4px 0" }}>{n} de {bono.personas}. Si vienen menos, la cortesía igual queda usada.</p>}
+              {bono.personas > 1 && <p className="suave" style={{ margin: "4px 0" }}>{n} de {bono.personas}.{conv ? "" : " Si vienen menos, la cortesía igual queda usada."}</p>}
             </div>
           )}
           <button type="button" className="btn" style={{ marginTop: 10, fontSize: "1.1rem" }} disabled={ocupado || !datosOk || n < 1 || n > bono.personas} onClick={redimir}>
