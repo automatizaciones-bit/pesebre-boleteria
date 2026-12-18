@@ -178,6 +178,7 @@ export default function Porteria() {
   const inputRef = useRef<HTMLInputElement>(null);
   const ocupado = useRef(false);
   const ultimo = useRef({ t: "", at: 0 });
+  const admitidos = useRef(new Map<string, number>());   // QR que entraron hace poco en esta portería
   const limpiar = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const procesar = useCallback(async (texto: string) => {
@@ -185,6 +186,9 @@ export default function Porteria() {
     if (!t || ocupado.current) return;
     // la cámara lee el mismo QR muchas veces por segundo: ignorar repeticiones de 4 s
     if (t === ultimo.current.t && Date.now() - ultimo.current.at < 4000) return;
+    // si este QR acaba de entrar en ESTA portería, una lectura repetida no muestra "YA INGRESARON" en rojo
+    const ok = admitidos.current.get(t);
+    if (ok && Date.now() - ok < 120_000) { ultimo.current = { t, at: Date.now() }; return; }
     ultimo.current = { t, at: Date.now() };
     ocupado.current = true;
     let r: Res;
@@ -209,10 +213,10 @@ export default function Porteria() {
     }
     setRes(r);
     sonar(r.resultado === "ok");
-    if (r.resultado === "ok") setIngresos((n) => n + 1);
+    if (r.resultado === "ok") { setIngresos((n) => n + 1); admitidos.current.set(t, Date.now()); }
     setHistorial((h) => [{ h: new Date().toLocaleTimeString("es-CO"), r: r.resultado, n: r.nombre }, ...h].slice(0, 10));
     clearTimeout(limpiar.current);
-    limpiar.current = setTimeout(() => setRes(null), r.resultado === "ok" ? 3500 : 7000);
+    limpiar.current = setTimeout(() => setRes(null), r.resultado === "ok" ? 6000 : 7000);
   }, []);
 
   // Mantener el foco en la caja de texto: el lector USB "escribe" ahí y presiona Enter
